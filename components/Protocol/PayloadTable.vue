@@ -30,6 +30,12 @@
                     <li v-for="([key, val]) in Object.entries(field.values)" :key="key">
                       <span style="font-family: monospace;">{{ key }}</span>: <strong>{{ (val as any).name }}</strong>
                       <span v-if="(val as any).description">— {{ (val as any).description }}</span>
+                      <ul v-if="(val as any).bitfield" style="margin: 0 0 0 1.2em;">
+                        <li v-for="([mask, flag]) in Object.entries((val as any).bitfield).filter(([id]) => /^[0-9]+$/.test(id))" :key="mask">
+                          <code>0x{{ Number(mask).toString(16).toUpperCase().padStart(2, '0') }}</code>
+                          {{ (flag as any).description || (flag as any).name }}
+                        </li>
+                      </ul>
                     </li>
                   </ul>
                 </span>

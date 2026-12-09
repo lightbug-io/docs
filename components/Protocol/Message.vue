@@ -309,6 +309,7 @@ import { withBase } from 'vitepress';
 import { defineComponent, ref, computed, PropType } from 'vue';
 import { readTypedData } from '../../src/protocol/base.gen';
 import { formatSentinelValue } from '../../utils/ProtocolSentinels';
+import { formatConfigBitfield, readSingleConfigKey } from '../../utils/ConfigPayload';
 import crc16 from 'crc/crc16xmodem';
 import { Buffer } from 'buffer';
 import Bytes from './Bytes.vue';
@@ -814,6 +815,13 @@ export default defineComponent({
                 });
                 index += numPayloadFields;
 
+                // Config carries an untyped payload. Its meaning comes from the key in field 7.
+                const configKey = messageType === 14 && length === bytes.length - (hasPrefix ? 2 : 0)
+                    ? readSingleConfigKey(bytes.slice(payloadTypesIndex, index), bytes.slice(index, -2))
+                    : undefined;
+                const configKeyDef = configKey === undefined ? undefined
+                    : props.yamlData?.messages?.[messageType]?.data?.[7]?.values?.[configKey];
+
                 // Payload field data
                 for (let i = 0; i < numPayloadFields; i++) {
                     // Skip if we don't have at least one byte for the length field
@@ -842,8 +850,11 @@ export default defineComponent({
                         const payloadValueType = payloadFieldDef.type || 'uint8';
                         const payloadValue = readTypedData(dataBytes, payloadValueType);
 
+                        const configValue = payloadType === 9 ? formatConfigBitfield(dataBytes, configKeyDef) : undefined;
                         const sentinel = dataBytes.length ? formatSentinelValue(payloadValue, payloadFieldDef) : undefined;
-                        if (sentinel !== undefined) {
+                        if (configValue !== undefined) {
+                            displayValue = configValue;
+                        } else if (sentinel !== undefined) {
                             displayValue = sentinel;
                         } else {
                             // Get unit information from field definition
