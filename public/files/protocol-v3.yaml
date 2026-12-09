@@ -784,6 +784,27 @@ messages:
             id: armingMode
             description: |
               Bitmask controlling device behaviour when armed. Value 0x00 = default (active when armed).
+            type: uint8
+            parsers:
+              - id: armingModeNames
+                parser: bitfield
+            bitfield:
+              1:
+                name: moveOnly
+                id: moveOnly
+                description: Active only when moving ("Wake on Move")
+              2:
+                name: alwaysActive
+                id: alwaysActive
+                description: Always active when armed (to be used as a toggle value)
+              4:
+                name: gpsInStandby
+                id: gpsInStandby
+                description: Keep GPS on in standby (armed but not yet active)
+              128:
+                name: keepConnection
+                id: keepConnection
+                description: Keep modem on when armed (on network, data link closed)
           100:
             name: P2 Firmware MD5 Cache
             id: p2fwMd5Cache

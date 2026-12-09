@@ -18,6 +18,7 @@ new Function('require', 'exports', javascript)((id: string) => {
     if (id === 'vitepress') return { withBase: (path: string) => path }
     if (id === './Bytes.vue') return {}
     if (id === '../../utils/ProtocolSentinels') return require('./ProtocolSentinels')
+    if (id === '../../utils/ConfigPayload') return require('./ConfigPayload')
     if (id === '../../src/protocol/base.gen') return require('../src/protocol/base.gen')
     return require(id)
 }, componentExports)
