@@ -35,9 +35,18 @@ This is compulsory for a high level of accuracy.
 
 ### Fixed Position
 
-If you have known GPS coordinates select Fixed Position to green and input Altitude, and, Latitude & Longitude coordinates.
+Use Fixed Position when you know the surveyed coordinates of the base station’s GNSS antenna. Keep the antenna stationary while the base station is in use.
+
+1. In **Devices**, open the device’s row actions and select **RTK Settings**.
+2. On the **Settings** tab, find **Base Station Settings** and turn on **Base mode with Fixed Position**.
+3. Enter the antenna’s **Latitude** and **Longitude** in signed decimal degrees. Use negative values for south and west. Enter its ellipsoidal height in whole metres in **Altitude (m)**.
+4. Click **Save**. Reopen **RTK Settings** to confirm that all three saved values appear.
 
 ![](https://upload.r2.lb.chasm.cloud/2025/10/imgur/URMQxLP.png)
+
+If you turn Fixed Position off and back on before saving, the coordinates reappear. To clear the saved coordinates, turn Fixed Position off and click **Save**. The next time you enable it, the form shows setup defaults. Replace those defaults with the surveyed coordinates before saving.
+
+If **Base Station Settings** is missing for an RH2, select **Base Station** from the handset menu, arm the handset, and let it connect and report a position. Then reopen **RTK Settings** in the Admin Portal.
 
 ### Survey
 
