@@ -695,15 +695,6 @@ messages:
       GET behaviour:
       - If Key (data field 7 / `key`) is omitted, the response returns a config summary payload (data field 5 / `summary16`).
       - If Key is provided, the response returns the value for that specific key in Payload (data field 9).
-      - Expected Length (field 8) optionally requires an exact stored value length.
-
-      SET behaviour:
-      - Key contains one to fifteen little-endian uint16 identifiers. Payload fields 9 to 23
-        correspond to those keys in order, starting with field 9.
-      - The number of keys and payload fields must match and the payload fields must be contiguous.
-        An explicitly present zero-length payload deletes the corresponding value.
-      - The receiver validates the batch structure and keys before applying values in order.
-        A later failure can leave earlier changes applied.
     group: ungrouped
     data:
       3:
@@ -743,69 +734,56 @@ messages:
         name: Key
         id: key
         description: |
-          Ordered config key identifiers. SET requires one to fifteen keys, paired with payload
-          fields 9 to 23 in order. GET accepts one key; when omitted, it returns a summary.
-          One key is encoded as two bytes, as in existing single-key requests.
-        type: uint16[]
+          Config key identifier.
+          Required for SET.
+          Optional for GET: when omitted, GET returns a key summary instead of an individual key value.
+        type: uint16
         values:
           1:
             name: BaseSettings
             id: base
             description: 24 bytes of basic device settings (intervals, modes, etc.)
-            type: uint8[]
           2:
             name: HomeWifi
             id: homeWifi
-            type: string
           5:
             name: TimedSettings
             id: timedSettings
-            description: Legacy packed schedule storage. Use Timed Updates to apply a schedule at runtime.
-            type: bytes
           6:
             name: UnixAlarms
             id: unixAlarms
-            type: bytes
           19:
             name: RtkMinUsableSatDb
             id: rtkMinUsableSatDb
             description: Minimum usable satellite db
-            type: uint8
           20:
             name: RtkMinElevation
             id: rtkMinElevation
             description: RtkMinElevation
-            type: uint8
           27:
             name: Secondary Server
             id: secondaryServer
             description: FQDN or IP address of the server for L2 (Cloud link 2).
-            type: string
           28:
             name: Primary Server
             id: primaryServer
             description: FQDN or IP address of the server for L1 (Cloud link 1).
-            type: string
           30:
             name: Link 2 Timeout
             id: link2TimeoutS
             description: Timeout in seconds for L2 (Cloud link 2) before it is considered dropped. Triggers the "No Connection" screen and alerts.
-            type: uint16
           31:
             name: Quiet Mode
             id: quietMode
             description: When non-zero, suppresses notifications (buzzer, LEDs, etc.).
-            type: uint8
           32:
             name: USB Lock
             id: usbLock
             description: When non-zero, USB access is locked (usb pins are switched to i2c bus).
-            type: uint8
           33:
             name: LED Resting Armed Color
             id: ledRestingArmedColor
             description: RGB color when armed = true (3 bytes RGB  + 1 mode). [m,R,G,B] for the status LED when armed. m=2 enables breathing
-            type: uint32
           34:
             name: BLE Name Filter Prefix
             id: bleNameFilterPrefix
@@ -814,63 +792,17 @@ messages:
             name: Menu Config
             id: menuConfig
             description: |
-              Bitmask controlling the built-in device menu and default e-ink home screen.
-              Custom pages and external menus remain available. Bit 1 (0x02) and bits 3–15 are reserved.
-            type: uint16
-            bitfield:
-              zero:
-                name: No Flags Set
-                id: noFlagsSet
-                description: Enables the default menu and home screen.
-              1:
-                name: Disable Default Menu
-                id: disableDefaultMenu
-                description: Disable the default menu and hide its Menu and Actions buttons.
-              4:
-                name: Replace Default Home
-                id: replaceDefaultHome
-                description: |
-                  Replace the default home screen with RH2 and the firmware build number, and disable its buttons.
-                  Support depends on firmware version and product.
-          37:
-            name: GPS Static Navigation Speed Threshold
-            id: gpsStaticNavigationSpeedThreshold
-            description: |
-              Static navigation speed threshold for supported LC29H/LC79H receivers, applied during
-              GPS initialization. Zero disables static navigation; the default is zero.
-              Current firmware caps values above 20 dm/s at 20 before sending them to the receiver.
-            type: uint8
-          38:
-            name: GPS Navigation Mode
-            id: gpsNavigationMode
-            description: |
-              Navigation mode for supported LC29H/LC79H receivers, applied during GPS initialization.
-              The default is Normal (0). Values 2, 3, 6 and 8 are reserved.
-            type: uint8
-          39:
-            name: GsmBands
-            id: gsmBands
-            description: |
-              Little-endian GSM band mask. Zero disables 2G (GSM).
-              Omit the key or set to all 0xFFs for all supported bands.
-              Legacy LTE-M devices use this setting for GSM on/off only.
-            type: uint64
-          40:
-            name: LteBands
-            id: lteBands
-            description: |
-              Ten little-endian bytes, with an eight-byte mask for bands 1–64 and a two-byte
-              extension starting at band 65. Select bands supported by the device. Zero disables LTE.
-              An RH1 device uses only the first eight bytes.
-              Legacy LTE-M devices use this setting for LTE on/off only.
-              Missing or wrong-length masks use defaults. Settings apply when the device initializes its cellular interface.
-            type: bytes
+              Controls the built-in device menu. Value 0 shows the default menu and default e-ink home "Menu" / "Actions" buttons. Value 1 disables the default menu and removes those default home buttons.
+              Currently, any non-zero value disables the default menu and shows only "Menu disabled by admin" if the menu is opened, but all values above 1 are reserved for future use.
           50:
             name: Arming Mode
             id: armingMode
             description: |
               Bitmask controlling device behaviour when armed. Value 0x00 = default (active when armed).
             type: uint8
+            parsers:
+              - id: armingModeNames
+                parser: bitfield
             bitfield:
               1:
                 name: moveOnly
@@ -888,98 +820,18 @@ messages:
                 name: keepConnection
                 id: keepConnection
                 description: Keep modem on when armed (on network, data link closed)
-            parsers:
-              - id: armingModeNames
-                parser: bitfield
           100:
             name: P2 Firmware MD5 Cache
             id: p2fwMd5Cache
             description: |
               Cached 16-byte MD5 digest reported by the ESP32 ROM after the most recent OTA verification.
               Allows the server to decide whether the device already has the expected firmware and whether the previous update succeeded.
-            type: bytes
-      8:
-        name: Expected Length
-        id: expectedLength
-        description: |
-          Optional exact value length in bytes for GET. Zero or omission uses the stored length.
-          If the stored value does not match the requested length, the response is No Data.
-        type: uint8
       9:
         name: Payload
         id: payload
         description: |
-          Value for the first config key. A present zero-length payload deletes that value.
-        type: bytes
-      10:
-        name: Payload 2
-        id: payload2
-        description: Value for config key at position 2 in a batch SET. A zero-length value deletes it.
-        type: bytes
-      11:
-        name: Payload 3
-        id: payload3
-        description: Value for config key at position 3 in a batch SET. A zero-length value deletes it.
-        type: bytes
-      12:
-        name: Payload 4
-        id: payload4
-        description: Value for config key at position 4 in a batch SET. A zero-length value deletes it.
-        type: bytes
-      13:
-        name: Payload 5
-        id: payload5
-        description: Value for config key at position 5 in a batch SET. A zero-length value deletes it.
-        type: bytes
-      14:
-        name: Payload 6
-        id: payload6
-        description: Value for config key at position 6 in a batch SET. A zero-length value deletes it.
-        type: bytes
-      15:
-        name: Payload 7
-        id: payload7
-        description: Value for config key at position 7 in a batch SET. A zero-length value deletes it.
-        type: bytes
-      16:
-        name: Payload 8
-        id: payload8
-        description: Value for config key at position 8 in a batch SET. A zero-length value deletes it.
-        type: bytes
-      17:
-        name: Payload 9
-        id: payload9
-        description: Value for config key at position 9 in a batch SET. A zero-length value deletes it.
-        type: bytes
-      18:
-        name: Payload 10
-        id: payload10
-        description: Value for config key at position 10 in a batch SET. A zero-length value deletes it.
-        type: bytes
-      19:
-        name: Payload 11
-        id: payload11
-        description: Value for config key at position 11 in a batch SET. A zero-length value deletes it.
-        type: bytes
-      20:
-        name: Payload 12
-        id: payload12
-        description: Value for config key at position 12 in a batch SET. A zero-length value deletes it.
-        type: bytes
-      21:
-        name: Payload 13
-        id: payload13
-        description: Value for config key at position 13 in a batch SET. A zero-length value deletes it.
-        type: bytes
-      22:
-        name: Payload 14
-        id: payload14
-        description: Value for config key at position 14 in a batch SET. A zero-length value deletes it.
-        type: bytes
-      23:
-        name: Payload 15
-        id: payload15
-        description: Value for config key at position 15 in a batch SET. A zero-length value deletes it.
+          Payload for the config.
+          Setting a key to a 0 length value may be used to clear the config value for that key.
         type: bytes
     methods:
       GET: null
