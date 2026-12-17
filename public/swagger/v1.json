@@ -1294,7 +1294,49 @@
           }
         ],
         "requestBody": {
-          "$ref": "#/components/requestBodies/notificationTrigger"
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/notificationTrigger"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/notificationTrigger"
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "userId"
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/notificationTrigger"
+              }
+            },
+            "application/xml": {
+              "schema": {
+                "$ref": "#/components/schemas/notificationTrigger"
+              }
+            },
+            "text/xml": {
+              "schema": {
+                "$ref": "#/components/schemas/notificationTrigger"
+              }
+            }
+          },
+          "description": "Body (JSON)"
         },
         "responses": {
           "200": {
@@ -1302,7 +1344,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/notificationTrigger"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/notificationTrigger"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/notificationTrigger"
+                      }
+                    }
+                  ]
                 }
               },
               "application/xml": {
@@ -3223,7 +3275,39 @@
           }
         ],
         "requestBody": {
-          "$ref": "#/components/requestBodies/geofence"
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/geofence"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/geofence"
+                    }
+                  }
+                ]
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/geofence"
+              }
+            },
+            "application/xml": {
+              "schema": {
+                "$ref": "#/components/schemas/geofence"
+              }
+            },
+            "text/xml": {
+              "schema": {
+                "$ref": "#/components/schemas/geofence"
+              }
+            }
+          },
+          "description": "Body (JSON)"
         },
         "responses": {
           "200": {
@@ -3231,7 +3315,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/geofence"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/geofence"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/geofence"
+                      }
+                    }
+                  ]
                 }
               },
               "application/xml": {
@@ -4376,6 +4470,7 @@
         ]
       },
       "notificationTrigger": {
+        "type": "object",
         "properties": {
           "name": {
             "type": "string"
@@ -4828,6 +4923,7 @@
         ]
       },
       "geofence": {
+        "type": "object",
         "properties": {
           "outline": {
             "description": "Array of {lat:x,lng:y} objects representing the vertices of the polygon. Do not use with center and radius.",

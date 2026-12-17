@@ -109,3 +109,28 @@ describe('endpoint OpenAPI definitions', () => {
         }
     })
 })
+
+describe.each(['/users/{id}/geofences', '/devices/{id}/notificationTriggers'])('V1 batch creation at %s', path => {
+    const create = expandedOperationDefinition(v1, path, 'post').paths[path].post
+    const updatePath = path + '/{fk}'
+    const update = expandedOperationDefinition(v1, updatePath, 'put').paths[updatePath].put
+    const single = update.requestBody.content['application/json'].schema
+
+    test('only JSON creation accepts batches and trigger batches require a recipient per item', () => {
+        expect(single.type).toBe('object')
+        expect(single.required ?? []).not.toContain('userId')
+        const items = path.endsWith('/notificationTriggers')
+            ? { allOf: [single, { type: 'object', required: ['userId'] }] }
+            : single
+        expect(create.requestBody.content['application/json'].schema).toEqual({
+            oneOf: [single, { type: 'array', items }],
+        })
+        expect(create.requestBody.content['application/xml'].schema).toEqual(single)
+    })
+
+    test('the JSON success response supports one created object or an array', () => {
+        expect(create.responses['200'].content['application/json'].schema).toEqual({
+            oneOf: [single, { type: 'array', items: single }],
+        })
+    })
+})
