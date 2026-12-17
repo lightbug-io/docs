@@ -324,7 +324,7 @@ export default withMermaid(defineConfig({
     ],
     [
       'link',
-      { rel: 'apple-touch-icon', sizes: '180x180', href: `${base}apple-touch-icon.png` }
+      { rel: 'apple-touch-icon', sizes: '180x18', href: `${base}apple-touch-icon.png` }
     ],
     [
       'link',
@@ -377,6 +377,7 @@ export default withMermaid(defineConfig({
         items: [
           { text: 'About', link: 'https://lightbug.io/about/' },
           { text: 'Contact', link: 'https://lightbug.io/contact/' },
+          { text: 'Hardware Terms', link: 'https://lightbug.io/lightbug_standard_business_terms.pdf' },
         ]
       }
     ],
