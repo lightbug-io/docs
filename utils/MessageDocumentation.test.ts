@@ -115,8 +115,8 @@ describe('shared response conventions', () => {
         expect(get.response?.fields?.['129']).toMatchObject({ presence: 'optional', maxBytes: 1024 })
         expect(subscribe.publication?.headers?.['3'].presence).toBe('omitted')
     })
-    it('corrects only the Processing display label, preserving the existing SDK identifier', () => {
-        expect(protocol.header[4].values[-1]).toMatchObject({ name: 'Processing', id: 'error' })
+    it('uses the canonical Processing status identifier', () => {
+        expect(protocol.header[4].values[-1]).toMatchObject({ name: 'Processing', id: 'processing' })
         expect(protocol.header[4].type).toBe('int8')
     })
 })
@@ -345,6 +345,9 @@ describe('wire-version authoring', () => {
 describe('Device Status reference', () => {
     const message = protocol.messages[34]
     const docs = getMessageDocumentation(message, protocol)!
+    const get = interactionView(34, 'read-device-status')
+    const subscribe = interactionView(34, 'subscribe-device-status')
+    const unsubscribe = interactionView(34, 'stop-device-status-subscription')
     it('documents optional fields 12–14 in GET responses and later publications', () => {
         const message = protocol.messages[34];
         expect(message.data[12]).toMatchObject({ id: 'batteryResistance', type: 'uint16', unit: 'mOhm' });
@@ -353,7 +356,7 @@ describe('Device Status reference', () => {
         const fields = resolveDocumentationFields(protocol, message, docs.fields, 'fields');
         expect(fields.find(field => field.id === 13)?.sentinels).toEqual(message.data[13].sentinels);
         expect(message.data[14]).toMatchObject({ id: 'batteryChargeAh', type: 'float32', unit: 'Ah' });
-        for (const context of [docs.operations[0].response!, docs.operations[1].publication!]) {
+        for (const context of [get.response!, subscribe.publication!]) {
             for (const id of [12, 13, 14]) expect(context.fields![id]).toMatchObject({ presence: 'optional' });
         }
         expect(validateMessageDocumentation(protocol, 34)).toEqual([]);
@@ -377,7 +380,6 @@ describe('Device Status reference', () => {
         expect(validateMessageDocumentation(protocol, 34)).toEqual([])
     })
     it('separates direct replies, setup acknowledgments and later publications', () => {
-        const [get, subscribe, unsubscribe] = docs.operations
         expect([get, subscribe, unsubscribe].map(operation => operation.request?.headers?.['5'])).toEqual([
             { presence: 'required', value: 2 }, { presence: 'required', value: 3 }, { presence: 'required', value: 5 },
         ])
@@ -395,7 +397,7 @@ describe('Device Status reference', () => {
         expect(unsubscribe.examples).toBeUndefined()
     })
     it('preserves the captured GET pair byte-for-byte and validates correlation and CRCs', () => {
-        const [example] = docs.operations[0].examples!
+        const [example] = get.examples!
         expect(example.provenance).toBe('captured')
         expect(example.description).toContain('2025-10-10')
         expect(example.target).toBe('RH2 over I2C')
@@ -423,7 +425,7 @@ describe('Device Status reference', () => {
         expect(capturedDocumentationValues({ ...example, frames: [example.frames[0]] }, 34, message.data)).toEqual([])
     })
     it('does not project generated, wrong-message, unverified-version or malformed examples as captures', () => {
-        const example = docs.operations[0].examples![0]
+        const example = get.examples![0]
         expect(capturedDocumentationValues({ ...example, provenance: 'generated' }, 34, message.data)).toEqual([])
         expect(capturedDocumentationValues(example, 58, message.data)).toEqual([])
         expect(capturedDocumentationValues(example, 34, message.data, 2)).toEqual([])
@@ -865,10 +867,12 @@ describe('native YAML reuse', () => {
         for (const id of [31, 33, 34, 35, 39, 58]) getMessageDocumentation(sample.messages[id], sample)
         expect(sample).toEqual(before)
         const docs = getMessageDocumentation(sample.messages[34], sample)!
-        docs.operations[0].response!.fields![1].description = 'Local edit'
-        docs.operations[0].response!.headers![3].description = 'Local header edit'
+        const get = docs.operations.find(operation => operation.id === 'read-device-status')!
+        const subscribe = docs.operations.find(operation => operation.id === 'subscribe-device-status')!
+        get.response!.fields![1].description = 'Local edit'
+        get.response!.headers![3].description = 'Local header edit'
         expect(sample).toEqual(before)
-        expect(docs.operations[1].publication!.fields![1].description).not.toBe('Local edit')
+        expect(subscribe.publication!.fields![1].description).not.toBe('Local edit')
     })
 
     it.each([
