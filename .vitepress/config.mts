@@ -1,11 +1,13 @@
 import path from 'path';
 import fs from 'fs';
 import yaml from 'js-yaml';
+import { createRequire } from 'node:module';
 import { defineConfig } from 'vitepress';
 import { useSidebar } from 'vitepress-openapi';
 import { loadSpec } from '../swagger/load';
 import { tabsMarkdownPlugin } from 'vitepress-plugin-tabs';
 import { pagefindPlugin } from 'vitepress-plugin-pagefind';
+import pagefindLoading from './plugins/pagefind-loading.cjs';
 import { withMermaid } from "vitepress-plugin-mermaid";
 import { imgSize } from "@mdit/plugin-img-size";
 import { figure } from "@mdit/plugin-figure";
@@ -15,9 +17,14 @@ import { include } from "@mdit/plugin-include";
 import { withSidebar, generateSidebar } from 'vitepress-sidebar';
 import yamlEmbed from '../utils/markdownit-yaml-plugin.js';
 import container from 'markdown-it-container';
+import { capabilitySidebar } from '../utils/DeviceCapabilities';
 
 
 const base = process.env.PREVIEW_BASE || "/"
+// Keep the shared Node CLI helpers outside Vite's ESM config bundle.
+const requireFromConfig = createRequire(import.meta.url);
+const expandedProtocolPlugin = requireFromConfig(path.resolve(__dirname, './plugins/expanded-protocol.cjs'));
+const expandedProtocol = requireFromConfig(path.resolve(__dirname, '../utils/expanded-protocol.cjs'));
 
 // Load protocol messages from YAML file
 const protocolYamlPath = path.resolve(__dirname, '../public/files/protocol-v3.yaml');
@@ -201,6 +208,9 @@ export default withMermaid(defineConfig({
   description: "home for everything Lightbug",
   lang: 'en-GB',
   cleanUrls: true,
+  buildEnd(siteConfig) {
+    expandedProtocol.writeExpandedProtocol(siteConfig.outDir, protocolYamlPath);
+  },
   sitemap: {
     hostname: process.env.DEPLOYMENT_NAME === 'Production' ? 'https://docs.lightbug.io' : 'https://docs-next.lightbug.io'
   },
@@ -221,6 +231,7 @@ export default withMermaid(defineConfig({
       noExternal: ["vuetify", "vitepress-openapi"]
     },
     plugins: [
+      expandedProtocolPlugin(protocolYamlPath, base),
       // Keep the native samples export available on versions that omit it.
       {
         name: 'prototype-native-code-samples-export',
@@ -233,6 +244,7 @@ export default withMermaid(defineConfig({
           return { code: code + `\nexport { ${match[1]} as OACodeSamples };\n`, map: null }
         },
       },
+      pagefindLoading.pagefindLoadingPlugin(),
       pagefindPlugin(),
     ],
   },
@@ -460,6 +472,7 @@ export default withMermaid(defineConfig({
                     { text: 'Specification', link: '/devices/rtk/handheld/specification' },
                     { text: 'Application', link: '/devices/rtk/handheld/application' },
                     { text: 'External', link: '/devices/rtk/handheld/external' },
+                    { text: 'LED indicators', link: '/devices/rtk/handheld/leds' },
                     { text: 'Screen', link: '/devices/rtk/handheld/screen' },
                     { text: 'ESP32', link: '/devices/rtk/handheld/esp32' },
                     { text: 'Accessories', link: '/devices/rtk/handheld/accessories' },
@@ -477,11 +490,13 @@ export default withMermaid(defineConfig({
               link: '/devices/peripherals',
             },
             {
-              text: 'Lineage',
+              text: 'Legacy devices and lineage',
               link: '/devices/history/',
               collapsed: true,
               items: [
+                { text: 'ProN (PR2)', link: '/devices/history/PR2' },
                 { text: 'VT2', link: '/devices/history/VT2' },
+                { text: 'Older...', link: '/devices/history/#out-of-production' },
               ]
             }
           ]
@@ -489,12 +504,7 @@ export default withMermaid(defineConfig({
         {
           text: 'Capabilities',
           link : '/devices/capabilities/',
-          items: [
-            {
-              text: 'BLE Scanning',
-              link: '/devices/capabilities/ble-scanning',
-            },
-          ]
+          items: capabilitySidebar(),
         },
         {
           text: 'API',
@@ -542,6 +552,10 @@ export default withMermaid(defineConfig({
                 {
                   text: 'Headers',
                   link: '/devices/api/protocol/headers',
+                },
+                {
+                  text: 'Responses and acknowledgments',
+                  link: '/devices/api/protocol/responses',
                 },
                 {
                   text: 'Examples',

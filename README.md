@@ -39,3 +39,9 @@ The site build uses an environment variable `DEPLOYMENT_NAME` to alter some conf
 Both scripts use `cross-env` so they work cross-platform.
 
 PR preview workflows and administrator setup: [.github/preview](https://github.com/lightbug-io/docs/blob/main/.github/preview/README.md).
+
+## Protocol
+
+The docs site reads `public/files/protocol-v3.yaml` as its public schema input.
+This file is copied in from the protocol source for documentation; protocol
+authoring and schema maintenance do not happen in this repository.

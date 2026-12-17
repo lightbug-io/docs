@@ -25,7 +25,8 @@
     "build:production": "cross-env DEPLOYMENT_NAME=Production PUBLIC_GOOGLE_ANALYTICS=${PUBLIC_GOOGLE_ANALYTICS} vitepress build",
     "build:next": "cross-env DEPLOYMENT_NAME=Next PUBLIC_GOOGLE_ANALYTICS=${PUBLIC_GOOGLE_ANALYTICS} vitepress build",
     "preview": "cross-env PUBLIC_GOOGLE_ANALYTICS=${PUBLIC_GOOGLE_ANALYTICS} vitepress preview",
-    "test": "jest"
+    "test": "jest",
+    "export:protocol": "node utils/expanded-protocol.cjs"
   },
   "dependencies": {
     "@highlightjs/vue-plugin": "^2.1.0",
@@ -47,6 +48,11 @@
     "vitepress-openapi": "^0.1.11",
     "vitepress-plugin-pagefind": "^0.4.10",
     "vue-i18n": "^9.14.0",
-    "vuetify": "^3.6.15"
+    "vuetify": "^3.6.15",
+    "yaml": "^2.9.1"
+  },
+  "overrides": {
+    "vite": "6.4.5",
+    "katex": "0.18.2"
   }
 }

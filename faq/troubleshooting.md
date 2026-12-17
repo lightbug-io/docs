@@ -13,6 +13,12 @@ After a device has determined its location, it has to connect to the internet vi
 
 Once the information has been received by our servers, during normal operation it should be visible to you within a few seconds.
 
+## Why are two lights red and four orange?
+
+On a Pro PR2 (device ID prefix 20), this can be part of a normal restart. Other Pro versions have different LED hardware. It is not by itself a fault code or a full-battery reading. Give the tracker time to start, then check its latest update in the app or portal.
+
+See the [PR2 startup example](/devices/history/PR2#two-red-lights-and-four-orange-lights-after-a-restart) for the pattern, or use the [LED guide](/guides/leds) to identify your device’s capabilities.
+
 ## Why is my tracker not transmitting?
 
 Always give your tracker a couple of minutes to send a location update.
@@ -40,7 +46,7 @@ There are a few good practices that help improve the location accuracy of your t
 - Try to place your tracker with the logo facing up (this is where the GPS antenna is located)
 - Avoid surrounding your tracker with metals as they block GPS and GSM signals
 - To allow for more GPS locations to be gathered, try to place your tracker somewhere with a good line of sight with the sky
-- Increase the GPS timeout.
+- Increase the GPS timeout
 - Make sure you have the correct settings. If you are unsure, please get in touch and we will assist!
 
 ## Why is my battery not lasting as long as advertised?

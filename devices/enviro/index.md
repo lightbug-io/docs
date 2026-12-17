@@ -3,19 +3,46 @@ aside: true
 ---
 
 <script setup>
+import { computed } from 'vue'
 import spec from '../../public/device-specs/enviro/v2.yaml?raw'
 import loadSpec from '../../utils/loadSpec'
 
 const specs = loadSpec(spec)
+const viewLabels = ['Front angle', 'Top side', 'Back', 'Side']
+// Frame the existing renders without changing the source artwork or specification data.
+const viewScales = [1.4, 1.4, 1.4, 1.4]
+const viewOffsets = [0, 0, -8, -24]
+const galleryImages = computed(() => (specs.value?.product?.images ?? []).map((src, index) => ({
+  src,
+  label: viewLabels[index] ?? `Image ${index + 1}`,
+  alt: `Enviro, ${(viewLabels[index] ?? `image ${index + 1}`).toLowerCase()} view`,
+  fit: 'cover',
+  scale: viewScales[index] ?? 1,
+  offsetY: viewOffsets[index] ?? 0,
+})))
 </script>
 
 # Enviro (EN2)
 
+<DeviceOverview>
+
 <DownloadSpecButton :spec="specs" deviceTitle="Enviro (EN2)" />
 
-## Images
+## Feature guides {#capabilities}
 
-<DeviceSpecImages :spec="specs" />
+<DeviceCapabilities device="EN2" />
+
+This page covers EN2; use the product code and device ID when following the [LED guide](/guides/leds).
+
+<template #media>
+<DeviceImageGallery
+  id="images"
+  :images="galleryImages"
+  aria-label="Enviro gallery"
+/>
+</template>
+
+</DeviceOverview>
 
 ## Overview
 
@@ -195,11 +222,9 @@ This connecter can be used with a magnetic cable or a pro charging dock.
 
 <!-- TODO side by side picture of 2 charging methods -->
 
-| State                    | Indication                                                                   |
-| ------------------------ | ---------------------------------------------------------------------------- |
-| Disconnected             | No LEDs will be on                                                           |
-| Connected, Charging      | Battery LEDs display the charge of the device, and will blink while charging |
-| Connected, Fully charged | Battery LEDs display the charge of the device, no blinking will happen       |
+For six-indicator models, the battery lights show the charge level and the highest lit battery light blinks while charging below about 95%. At higher charge levels, the normal display becomes steady. See [four power LED charging patterns](/devices/capabilities/four-power-leds#charging).
+
+When unplugged and resting, the lights normally go out, but a button press, restart or other device activity can still light them.
 
 ::: warning
 It is advised to use an adapter plugged into a power socket rather than using a computer USB port or similar.

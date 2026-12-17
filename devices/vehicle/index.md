@@ -6,19 +6,64 @@ next:
 ---
 
 <script setup>
+import { computed } from 'vue'
 import spec from '../../public/device-specs/vehicle/v3.yaml?raw'
 import loadSpec from '../../utils/loadSpec'
 
 const specs = loadSpec(spec)
+const viewLabels = ['Front angle', 'Top side', 'Other side', 'Side']
+// Frame the existing renders without changing the source artwork or specification data.
+const viewScales = [1.6, 1.6, 1.25, 1.6]
+const viewOffsets = [-27, -26, 0, -53]
+const galleryImages = computed(() => (specs.value?.product?.images ?? []).map((src, index) => ({
+  src,
+  label: viewLabels[index] ?? `Image ${index + 1}`,
+  alt: `Vehicle, ${(viewLabels[index] ?? `image ${index + 1}`).toLowerCase()} view`,
+  fit: 'cover',
+  scale: viewScales[index] ?? 1,
+  offsetY: viewOffsets[index] ?? 0,
+})))
 </script>
 
 # Vehicle (VT3)
 
+<DeviceOverview>
+
 <DownloadSpecButton :spec="specs" deviceTitle="Vehicle (VT3)" />
 
-## Images
+## Feature guides {#capabilities}
 
-<DeviceSpecImages :spec="specs" />
+<DeviceCapabilities device="VT3" />
+
+Do not apply the older GPS/GSM colour table or RH2 RGB charging table to VT3.
+
+<template #media>
+<DeviceImageGallery
+  id="images"
+  :images="galleryImages"
+  aria-label="Vehicle gallery"
+/>
+</template>
+
+</DeviceOverview>
+
+## Vehicle connection status
+
+After showing battery status, a short status-button press shows ignition and charging information in **five brief flash cycles**, about 0.3 seconds on and 0.2 seconds off:
+
+| Indicator pair | Flashes when |
+| --- | --- |
+| 1 and 2 | The device detects ignition high |
+| 3 and 4 | The device reports that it is charging |
+
+Both pairs can flash when both conditions are true. These are logical indicator numbers, not a left-to-right enclosure diagram. The example below shows the reported conditions, not the physical colour or orientation of the indicators. Choose the reported conditions, then play or step through the five cycles.
+
+<LedDemo mode="vehicle" />
+
+The display can also appear when charging starts or ignition becomes high. Paired flashing can therefore be normal. External power does not always mean the battery is currently charging, so an unlit charging pair alone is not proof of a wiring fault.
+
+Follow the [installation checks](/devices/vehicle/installation#step-8-check-functionality) and confirm the reported external-power and ignition state where available. If those readings do not match the wiring, ask support before changing the installation.
+
 
 ## Overview
 

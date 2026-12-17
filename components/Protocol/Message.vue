@@ -125,7 +125,7 @@
                 <v-icon size="small" color="info">mdi-lock</v-icon>
                 <span>ENCRYPTED</span>
             </div>
-            <div class="byte-controls">
+            <div v-if="showControls" class="byte-controls">
                 <v-btn
                     size="x-small"
                     variant="text"
@@ -147,7 +147,7 @@
                     <v-icon size="small">mdi-cog</v-icon>
                 </v-btn>
                 <v-btn
-                    v-if="showGeneratorLink"
+                    v-if="showGeneratorLink && !readOnly"
                     size="x-small"
                     variant="text"
                     icon
@@ -167,7 +167,7 @@
                 >
                     <v-icon size="small">mdi-content-copy</v-icon>
                 </v-btn>
-                <v-menu offset-y>
+                <v-menu v-if="!readOnly" offset-y>
                     <template v-slot:activator="{ props }">
                         <v-btn
                             size="x-small"
@@ -215,7 +215,7 @@
         </div>
 
         <!-- Settings Modal -->
-        <v-dialog v-model="isCogModalVisible" max-width="400px">
+        <v-dialog v-if="showControls" v-model="isCogModalVisible" max-width="400px">
             <v-card class="copy-options-modal">
                 <v-card-title class="modal-title">Copy Options</v-card-title>
                 <v-card-text class="modal-content">
@@ -265,7 +265,7 @@
         </v-dialog>
 
         <!-- Host Configuration Dialog -->
-        <v-dialog v-model="showHostDialog" max-width="500px" :persistent="isValidatingHost">
+        <v-dialog v-if="!readOnly" v-model="showHostDialog" max-width="500px" :persistent="isValidatingHost">
             <v-card>
                 <v-card-title class="modal-title">Set Device Address</v-card-title>
                 <v-card-text class="pa-4">
@@ -308,6 +308,8 @@
 import { withBase } from 'vitepress';
 import { defineComponent, ref, computed, PropType } from 'vue';
 import { readTypedData } from '../../src/protocol/base.gen';
+import { formatSentinelValue } from '../../utils/ProtocolSentinels';
+import { formatConfigBitfield, readSingleConfigKey } from '../../utils/ConfigPayload';
 import crc16 from 'crc/crc16xmodem';
 import { Buffer } from 'buffer';
 import Bytes from './Bytes.vue';
@@ -344,6 +346,14 @@ export default defineComponent({
             default: () => ({})
         },
         defaultCollapsed: {
+            type: Boolean,
+            default: false
+        },
+        showControls: {
+            type: Boolean,
+            default: true
+        },
+        readOnly: {
             type: Boolean,
             default: false
         },
@@ -388,7 +398,9 @@ export default defineComponent({
 
         // Host and endpoint for sending messages - load from localStorage
         const STORAGE_KEY = 'protocol-message-device-host';
-        const hostInput = ref(localStorage.getItem(STORAGE_KEY) || '');
+        const hostInput = ref(!props.readOnly && typeof localStorage !== 'undefined'
+            ? localStorage.getItem(STORAGE_KEY) || ''
+            : '');
         const showHostDialog = ref(false);
         const isValidatingHost = ref(false);
 
@@ -656,29 +668,34 @@ export default defineComponent({
                         const headerValueType = headerFieldDef.type || 'uint8';
                         const headerValue = readTypedData(dataBytes, headerValueType);
 
-                        // Get unit information from field definition
-                        const parser = headerFieldDef.parsers?.[0]?.parser;
-                        const fieldUnit = headerFieldDef.unit;
-                        rawUnit = headerFieldDef['raw-unit'];
-                        conversion = headerFieldDef.conversion;
-
-                        // Format the value with conversion/parser if applicable
-                        // Pass the unit to formatValue so it can determine seconds vs milliseconds for timestamps
-                        const formattedValue = formatValue(headerValue, parser, conversion, fieldUnit);
-
-                        // Don't show unit label for timestamp parser (it's already human-readable)
-                        if (parser === 'timestamp') {
-                            unit = undefined;
+                        const sentinel = dataBytes.length ? formatSentinelValue(headerValue, headerFieldDef) : undefined;
+                        if (sentinel !== undefined) {
+                            displayValue = sentinel;
                         } else {
-                            unit = fieldUnit;
-                        }
+                            // Get unit information from field definition
+                            const parser = headerFieldDef.parsers?.[0]?.parser;
+                            const fieldUnit = headerFieldDef.unit;
+                            rawUnit = headerFieldDef['raw-unit'];
+                            conversion = headerFieldDef.conversion;
 
-                        // Check if there's a value mapping for this header field
-                        const headerValueMapping = headerFieldDef.values?.[headerValue];
-                        if (headerValueMapping?.name) {
-                            displayValue = `${formattedValue} (${headerValueMapping.name})`;
-                        } else {
-                            displayValue = formattedValue;
+                            // Format the value with conversion/parser if applicable
+                            // Pass the unit to formatValue so it can determine seconds vs milliseconds for timestamps
+                            const formattedValue = formatValue(headerValue, parser, conversion, fieldUnit);
+
+                            // Don't show unit label for timestamp parser (it's already human-readable)
+                            if (parser === 'timestamp') {
+                                unit = undefined;
+                            } else {
+                                unit = fieldUnit;
+                            }
+
+                            // Check if there's a value mapping for this header field
+                            const headerValueMapping = headerFieldDef.values?.[headerValue];
+                            if (headerValueMapping?.name) {
+                                displayValue = `${formattedValue} (${headerValueMapping.name})`;
+                            } else {
+                                displayValue = formattedValue;
+                            }
                         }
 
                         // Validate byte length against expected type size
@@ -798,6 +815,13 @@ export default defineComponent({
                 });
                 index += numPayloadFields;
 
+                // Config carries an untyped payload. Its meaning comes from the key in field 7.
+                const configKey = messageType === 14 && length === bytes.length - (hasPrefix ? 2 : 0)
+                    ? readSingleConfigKey(bytes.slice(payloadTypesIndex, index), bytes.slice(index, -2))
+                    : undefined;
+                const configKeyDef = configKey === undefined ? undefined
+                    : props.yamlData?.messages?.[messageType]?.data?.[7]?.values?.[configKey];
+
                 // Payload field data
                 for (let i = 0; i < numPayloadFields; i++) {
                     // Skip if we don't have at least one byte for the length field
@@ -826,29 +850,37 @@ export default defineComponent({
                         const payloadValueType = payloadFieldDef.type || 'uint8';
                         const payloadValue = readTypedData(dataBytes, payloadValueType);
 
-                        // Get unit information from field definition
-                        const parser = payloadFieldDef.parsers?.[0]?.parser;
-                        const fieldUnit = payloadFieldDef.unit;
-                        rawUnit = payloadFieldDef['raw-unit'];
-                        conversion = payloadFieldDef.conversion;
-
-                        // Format the value with conversion/parser if applicable
-                        // Pass the unit to formatValue so it can determine seconds vs milliseconds for timestamps
-                        const formattedValue = formatValue(payloadValue, parser, conversion, fieldUnit);
-
-                        // Don't show unit label for timestamp parser (it's already human-readable)
-                        if (parser === 'timestamp') {
-                            unit = undefined;
+                        const configValue = payloadType === 9 ? formatConfigBitfield(dataBytes, configKeyDef) : undefined;
+                        const sentinel = dataBytes.length ? formatSentinelValue(payloadValue, payloadFieldDef) : undefined;
+                        if (configValue !== undefined) {
+                            displayValue = configValue;
+                        } else if (sentinel !== undefined) {
+                            displayValue = sentinel;
                         } else {
-                            unit = fieldUnit;
-                        }
+                            // Get unit information from field definition
+                            const parser = payloadFieldDef.parsers?.[0]?.parser;
+                            const fieldUnit = payloadFieldDef.unit;
+                            rawUnit = payloadFieldDef['raw-unit'];
+                            conversion = payloadFieldDef.conversion;
 
-                        // Check if there's a value mapping for this payload field
-                        const payloadValueMapping = payloadFieldDef.values?.[payloadValue];
-                        if (payloadValueMapping?.name) {
-                            displayValue = `${formattedValue} (${payloadValueMapping.name})`;
-                        } else {
-                            displayValue = formattedValue;
+                            // Format the value with conversion/parser if applicable
+                            // Pass the unit to formatValue so it can determine seconds vs milliseconds for timestamps
+                            const formattedValue = formatValue(payloadValue, parser, conversion, fieldUnit);
+
+                            // Don't show unit label for timestamp parser (it's already human-readable)
+                            if (parser === 'timestamp') {
+                                unit = undefined;
+                            } else {
+                                unit = fieldUnit;
+                            }
+
+                            // Check if there's a value mapping for this payload field
+                            const payloadValueMapping = payloadFieldDef.values?.[payloadValue];
+                            if (payloadValueMapping?.name) {
+                                displayValue = `${formattedValue} (${payloadValueMapping.name})`;
+                            } else {
+                                displayValue = formattedValue;
+                            }
                         }
 
                         // Validate byte length against expected type size
@@ -1003,6 +1035,7 @@ export default defineComponent({
         };
 
         const navigateToGenerate = (event: MouseEvent) => {
+            if (props.readOnly) return;
             const url = new URL(window.location.href);
             url.pathname = withBase('/devices/api/tools/generate');
             url.searchParams.set('bytes', props.byteString);
@@ -1035,6 +1068,7 @@ export default defineComponent({
 
         // Save host to localStorage
         const saveHost = async () => {
+            if (props.readOnly) return;
             if (!hostInput.value) {
                 showHostDialog.value = false;
                 return;
@@ -1070,12 +1104,14 @@ export default defineComponent({
 
         // Forget/clear the saved host address
         const forgetHost = () => {
+            if (props.readOnly) return;
             localStorage.removeItem(STORAGE_KEY);
             hostInput.value = '';
         };
 
         // Send message bytes to device endpoint
         const sendToEndpoint = (endpoint: 'p1' | 'p2') => {
+            if (props.readOnly) return;
             // Check if host is set, if not show dialog
             if (!hostInput.value) {
                 showHostDialog.value = true;

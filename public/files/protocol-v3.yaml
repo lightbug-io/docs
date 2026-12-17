@@ -32,8 +32,10 @@ header:
     name: Message ID
     id: id
     description: |
-      ID identifying the message.
+      Optional ID identifying this message, including when it is a response or publication.
       Can be used by a receiver to ACK, respond to, deduplicate, resend or otherwise track messages.
+      A response's own Message ID is independent of Response to (header 3), which identifies the original request.
+      A nonzero request ID enables correlation and may be needed for a success acknowledgment; omission does not guarantee no reply.
       Some clients and services may require or desire an incrementing message ID for each message sent, acting as a sequence number.
     type: uint32
   2:
@@ -57,8 +59,8 @@ header:
     description: |
       If omitted, assume the message is OK
 
-      Values <= 0 indicate OK status.
-      Values > 0 indicate an error or non-OK status.
+      0 indicates OK. A nonpositive value does not necessarily mean the operation is complete; -1 indicates Processing, with further responses expected.
+      Positive values indicate an error or other non-OK result.
     type: int8
     values:
       -127:
@@ -68,8 +70,9 @@ header:
         name: No ACK
         id: noACK
       -1:
-        name: Error
-        id: error
+        name: Processing
+        id: processing
+        description: Processing; further responses are expected.
       0:
         name: OK
         id: ok
@@ -190,7 +193,7 @@ header:
       When used with the SUBSCRIBE method:
         This defines a duration to keep the subscription active for.
         A value of 0 means the subscription is indefinite until explicitly unsubscribed.
-        An ACK with EXPIRED status code will be sent if the subscription duration elapses without being renewed with a new subscription request.
+        A message with an EXPIRED status code will be sent if the subscription duration elapses without being renewed with a new subscription request.
     type: uint32
     unit: ms
   8:
@@ -198,7 +201,7 @@ header:
     id: timeout
     description: |
       When requesting data or services that can take time to acquire (such as a GPS fix), this defines how long to try for before abandoning the action.
-      An ACK with ABANDONED status code will be sent in this case.
+      A message with an ABANDONED status code will be sent in this case.
       For actions that support it, timeout instead defines how long to wait before performing the action.
 
       When used with a SUBSCRIBE method, with a Message Level header field:
@@ -213,7 +216,7 @@ header:
       Client or local link ID of the sender being forwarded. Repeat this header for each hop, in origin-to-cloud order.
       Relays append their local sender hop; replies reverse the complete chain into Forward To.
       Values use length-sized little-endian unsigned integers, as Client ID does; small local IDs remain one byte.
-      Current standardized link IDs are shared with Forward To and command logging: 0 = Chasm, 1 = ESP32, 2 = Link2, 3 = P1, 5 = UART link, 7 = USB host.
+      Current standardized link IDs are shared with Forward To and command logging: 0 = L1 (Cloud link 1; protocol name Chasm), 1 = ESP32, 2 = L2 (Cloud link 2; protocol name Link2), 3 = P1, 5 = UART link, 7 = USB host. For forwarding destinations, destination 0 is L1, destination 1 is the ESP32 co-processor (not L1), and destination 2 is L2.
       Forward For Type may add context for non-link forwarding cases such as LoRa, but link forwarding should use these IDs directly.
     type: uint
     alpha: Forwarding is currently a new feature, and may not be perfectly documented
@@ -221,7 +224,7 @@ header:
       0:
         name: Chasm
         id: chasm
-        description: Primary Chasm/cloud link
+        description: L1 (Cloud link 1); protocol name Chasm
       1:
         name: ESP32
         id: esp32
@@ -229,7 +232,7 @@ header:
       2:
         name: Link2
         id: link2
-        description: Secondary Chasm/cloud link
+        description: L2 (Cloud link 2); protocol name Link2
       3:
         name: P1
         id: p1
@@ -257,7 +260,7 @@ header:
       Client or local link ID of the next destination. Repeat this header in delivery order.
       Each relay consumes only its next hop; [1, 700004] routes through ESP32 to client 700004.
       Values use length-sized little-endian unsigned integers, as Client ID does; small local IDs remain one byte.
-      Current standardized link IDs are shared with Forwarded For and command logging: 0 = Chasm, 1 = ESP32, 2 = Link2, 3 = P1, 5 = UART link, 7 = USB host.
+      Current standardized link IDs are shared with Forwarded For and command logging: 0 = L1 (Cloud link 1; protocol name Chasm), 1 = ESP32, 2 = L2 (Cloud link 2; protocol name Link2), 3 = P1, 5 = UART link, 7 = USB host. For forwarding destinations, destination 0 is L1, destination 1 is the ESP32 co-processor (not L1), and destination 2 is L2.
       Forwarding To Type may add context for non-link forwarding cases such as LoRa, but link forwarding should use these IDs directly.
     type: uint
     alpha: Forwarding is currently a new feature, and may not be perfectly documented
@@ -265,7 +268,7 @@ header:
       0:
         name: Chasm
         id: chasm
-        description: Primary Chasm/cloud link
+        description: L1 (Cloud link 1); protocol name Chasm
       1:
         name: ESP32
         id: esp32
@@ -273,7 +276,7 @@ header:
       2:
         name: Link2
         id: link2
-        description: Secondary Chasm/cloud link
+        description: L2 (Cloud link 2); protocol name Link2
       3:
         name: P1
         id: p1
@@ -353,15 +356,15 @@ header:
   20:
     name: Session ID
     id: sessionId
-    description: The message ID of the session, associated with a session start message
+    description: |
+      Identifies the tracking session.
     type: uint32
-    alpha: New feature, subject to alterations, possibly for internal only usage
   22:
     name: Message Version
     id: msgVersion
     description: |
-      Selects a breaking message-format version for the message being requested or subscribed to.
-      Supported values and the effect of omitting this header are defined by each message.
+      Selects or identifies a message payload format, where supported by the message.
+      Supported values, response/publication usage and the effect of omitting this header are defined by each message.
     type: uint8
   50:
     name: App Name
@@ -452,8 +455,14 @@ header:
     name: Received via
     id: receivedVia
     description: |
-      Transport used by the server to receive this message.
-      Cloud systems may add this when recording ingress metadata.
+      How this message entered the server pipeline: ingress transport or server derivation.
+      Cloud systems may add this when receiving, generating or expanding messages.
+      Unwrapped messages unpack observations already present in another message;
+      generated messages contain inferred results, such as WiFi/GSM positions.
+      Repeat this field to record an ordered provenance chain: ingress transport
+      first, followed by server derivation steps. Servers append derivation values
+      without replacing the original transport. Fresh network ingress resets the
+      chain to the authoritative transport.
     type: uint8
     values:
       0:
@@ -471,6 +480,14 @@ header:
       4:
         name: TCP
         id: tcp
+      5:
+        name: Generated
+        id: generated
+        description: Server-generated result inferred from device observations, such as a Wi-Fi or GSM position lookup.
+      6:
+        name: Unwrapped
+        id: unwrapped
+        description: Observation extracted from another message, such as a scan or position unpacked from a session bundle.
   103:
     name: Received with
     id: receivedWith
@@ -746,15 +763,15 @@ messages:
           27:
             name: Secondary Server
             id: secondaryServer
-            description: A FQDN or IP of a secondary server for the second link.
+            description: FQDN or IP address of the server for L2 (Cloud link 2).
           28:
             name: Primary Server
             id: primaryServer
-            description: FQDN or IP of the primary server for the first link.
+            description: FQDN or IP address of the server for L1 (Cloud link 1).
           30:
             name: Link 2 Timeout
             id: link2TimeoutS
-            description: Timeout in seconds for the secondary link before it is considered dropped. Triggers the "No Connection" screen and alerts.
+            description: Timeout in seconds for L2 (Cloud link 2) before it is considered dropped. Triggers the "No Connection" screen and alerts.
           31:
             name: Quiet Mode
             id: quietMode
@@ -782,6 +799,27 @@ messages:
             id: armingMode
             description: |
               Bitmask controlling device behaviour when armed. Value 0x00 = default (active when armed).
+            type: uint8
+            parsers:
+              - id: armingModeNames
+                parser: bitfield
+            bitfield:
+              1:
+                name: moveOnly
+                id: moveOnly
+                description: Active only when moving ("Wake on Move")
+              2:
+                name: alwaysActive
+                id: alwaysActive
+                description: Always active when armed (to be used as a toggle value)
+              4:
+                name: gpsInStandby
+                id: gpsInStandby
+                description: Keep GPS on in standby (armed but not yet active)
+              128:
+                name: keepConnection
+                id: keepConnection
+                description: Keep modem on when armed (on network, data link closed)
           100:
             name: P2 Firmware MD5 Cache
             id: p2fwMd5Cache
@@ -845,7 +883,7 @@ messages:
         raw-description: Fixed point representation of Latitude.
         type: int32
         readonly: true
-        conversion: "1e7"
+        conversion: 1e7
         unit: degree
       3:
         name: Longitude
@@ -853,7 +891,7 @@ messages:
         raw-description: Fixed point representation of Longitude.
         type: int32
         readonly: true
-        conversion: "1e7"
+        conversion: 1e7
         unit: degree
       4:
         name: Altitude
@@ -862,7 +900,7 @@ messages:
         raw-description: Altitude in mm.
         type: int32
         readonly: true
-        conversion: "1e3"
+        conversion: 1e3
         unit: meter
       5:
         name: Accuracy
@@ -870,7 +908,7 @@ messages:
         description: Accuracy
         type: uint16
         readonly: true
-        conversion: "1e2"
+        conversion: 1e2
         unit: meter
         raw-unit: cm
       6:
@@ -880,7 +918,7 @@ messages:
         raw-description: Course over ground centi-degrees (cd).
         type: uint16
         readonly: true
-        conversion: "1e2"
+        conversion: 1e2
         unit: degree
       7:
         name: Speed
@@ -889,7 +927,7 @@ messages:
         raw-description: Speed in meters per second (m/s).
         type: uint16
         readonly: true
-        conversion: "1e2"
+        conversion: 1e2
         unit: km/h
       8:
         name: Satellites
@@ -931,6 +969,14 @@ messages:
           5:
             name: rtk-fix
             id: rtkFix
+          6:
+            name: surveying
+            id: surveying
+            description: The base receiver is surveying its antenna position.
+          7:
+            name: surveyed
+            id: surveyed
+            description: The base receiver completed survey-in and reports its antenna reference position.
           10:
             name: wifi
             id: wifi
@@ -978,7 +1024,10 @@ messages:
         name: Send Reason
         id: sendReason
         description: |
-          Send reason code for this position.
+          Bits 0-3 represent device state when the position is recorded; bits 4-6
+          represent movement events since the previous send (position with a send reason
+          or completed session with a send reason). Repeated events of the same type collapse into one bit.
+          Do not merge the session reason into a GPS position reason.
         type: uint8
         bitfield:
           1:
@@ -988,14 +1037,15 @@ messages:
             name: sleep
             id: sleep
           4:
-            name: disconnected
-            id: disconnected
+            name: arm
+            id: arm
+            description: Device is armed; this is state, not a new button-press event.
           8:
-            name: outside
-            id: outside
+            name: ignition
+            id: ignition
           16:
-            name: detected
-            id: detected
+            name: motion detected
+            id: motionDetected
           32:
             name: start
             id: start
@@ -1164,9 +1214,246 @@ messages:
         id: deepSleep
         description: 1 = trigger deep sleep / shipping mode.
         type: uint8
+      3:
+        name: SOS Acknowledgement
+        id: sosAck
+        description: |
+          Send 1 by itself with SET to acknowledge the current SOS without changing arm mode.
+          A disarmed device returns Invalid State. Disarming or starting a new SOS clears the acknowledgement.
+        type: uint8
     methods:
       GET: null
       SET: null
+  21:
+    name: Session Start
+    id: sessionStart
+    description: Opens a tracking upload session.
+    group: general
+    data:
+      10:
+        name: Reset Code
+        id: resetCode
+        description: Type of reset that was performed just prior to this session start.
+        type: uint8
+        values:
+          0:
+            name: Unknown
+            id: unknown
+          1:
+            name: Low power reset
+            id: lowPowerReset
+          2:
+            name: Window watchdog reset
+            id: windowWatchdogReset
+          3:
+            name: Independent watchdog reset
+            id: independentWatchdogReset
+          4:
+            name: Software reset
+            id: softwareReset
+          5:
+            name: Power on power down reset
+            id: powerOnPowerDownReset
+          6:
+            name: External reset pin reset
+            id: externalResetPinReset
+          7:
+            name: Brownout reset
+            id: brownoutReset
+        parsers:
+          - id: resetCodeName
+            parser: values
+      11:
+        name: Alert Sensor Value
+        id: alert
+        description: Value of the sensor that triggered an alert, if applicable.
+        type: uint8
+      12:
+        name: Last Send Reason
+        id: sendReason
+        description: |
+          Bits 0-3 represent device state when the session start is serialized; bits
+          4-6 represent movement events since the previous send (position with a send
+          reason or completed session with a send reason). Repeated events of the
+          same type collapse into one bit; the bits do not encode event time or order.
+          Use this reason for server-generated Wi-Fi or GSM positions, not for GPS
+          positions. A session that fails construction does not consume events.
+        type: uint8
+        bitfield:
+          1:
+            name: wake
+            id: wake
+          2:
+            name: sleep
+            id: sleep
+          4:
+            name: arm
+            id: arm
+            description: Device is armed; this is state, not a new button-press event.
+          8:
+            name: ignition
+            id: ignition
+          16:
+            name: motion detected
+            id: motionDetected
+          32:
+            name: start
+            id: start
+          64:
+            name: stop
+            id: stop
+          128:
+            name: stale
+            id: stale
+        parsers:
+          - id: sendReasonNames
+            parser: bitfield
+      13:
+        name: Last Error
+        id: lastError
+        description: Last error code observed just prior to this session start, if applicable.
+        type: uint8
+        values:
+          0:
+            name: No error
+            id: noError
+          1:
+            name: Server
+            id: server
+          2:
+            name: Bluetooth
+            id: bt
+          3:
+            name: Encryption not initialized
+            id: encryptionNotInit
+          4:
+            name: Corrupt pointers
+            id: corruptPointers
+          5:
+            name: GPS init failed
+            id: gpsInitFail
+          6:
+            name: Failed to exit EPO
+            id: failedToExitEpo
+          7:
+            name: Server error exceed
+            id: serverErrorExceed
+          8:
+            name: No SIM
+            id: noSim
+          9:
+            name: Generic init failed
+            id: genericInitFail
+          10:
+            name: Out of memory
+            id: outOfMemory
+          11:
+            name: Own watchdog
+            id: ownWatchdog
+          12:
+            name: RTC died
+            id: rtcDied
+          13:
+            name: TX too long ago
+            id: txTooLongAgo
+          14:
+            name: GSM locked up
+            id: gsmLockedUp
+          15:
+            name: Jumped to zero
+            id: jumpedToZero
+          16:
+            name: Pins bad
+            id: pinsBad
+          17:
+            name: MPU init failed
+            id: mpuInitFail
+          18:
+            name: Encryption failed
+            id: encryptionFail
+          19:
+            name: Sensor too large
+            id: sensorTooLarge
+          20:
+            name: System
+            id: system
+          21:
+            name: EEPROM
+            id: eeprom
+          22:
+            name: I2C
+            id: i2c
+          23:
+            name: RF
+            id: rf
+          30:
+            name: System severe
+            id: sysSevere
+          31:
+            name: Hard fault
+            id: hardFault
+          32:
+            name: GSM no network
+            id: gsmNoNetwork
+          33:
+            name: GSM denied
+            id: gsmDenied
+          34:
+            name: GPS lock failed
+            id: gpsLockFail
+          35:
+            name: GPS lock skipped
+            id: gpsLockSkipped
+          36:
+            name: RTCM watchdog
+            id: rtcmWatchdog
+          37:
+            name: LL watchdog
+            id: llWatchdog
+          38:
+            name: Server no response
+            id: serverNoResponse
+          250:
+            name: CPU2 request
+            id: cpu2Request
+          251:
+            name: Too much power
+            id: tooMuchPower
+          252:
+            name: Button reset
+            id: buttonReset
+          253:
+            name: Health reset
+            id: healthReset
+          254:
+            name: Wake from deep sleep
+            id: wakeFromDeepSleep
+          255:
+            name: Deliberate reset
+            id: deliberateReset
+        parsers:
+          - id: lastErrorName
+            parser: values
+      30:
+        name: Encryption Public Key
+        id: encPub
+        description: |
+          33 bytes sent from device to complete ECDH handshake.
+          Only present if the device is initiating the handshake.
+        type: bytes
+  22:
+    name: Session End
+    id: sessionEnd
+    description: Closes a tracking upload session.
+    group: general
+    data:
+      20:
+        name: Message Count
+        id: messageCount
+        description: |
+          Number of messages already added to this session, including Session Start
+          and preceding session messages. Excludes Session End itself.
+        type: uint8
   30:
     name: Transmit Now
     id: transmitNow
@@ -1209,12 +1496,13 @@ messages:
       SET: null
     examples:
       - name: Send the arbitrary data 'foo' as ascii bytes to the cloud
-        bytes: 3 22 0 30 0 2 0 5 1 1 4 1 131 1 0 2 3 102 111 111 180 28
+        bytes: 3 22 0 30 0 2 0 5 1 1 1 1 131 1 0 2 3 102 111 111 196 222
       - name: Response from device showing status of transmission
         bytes: 3 20 0 30 0 3 0 3 4 1 1 131 1 1 1 92 0 0 84 149
   31:
     name: GSM Control
     id: gsmControl
+    description: Controls the GSM modem, including flight mode and network search.
     group: gsm
     header:
       - 5
@@ -1256,6 +1544,79 @@ messages:
     methods:
       GET: null
       SET: null
+    interactions:
+      read-state:
+        title: Read GSM state
+        request:
+          headers:
+            5:
+              presence: required
+              value: 2
+        response:
+          description: Successful GET returns GSM state directly.
+          headers:
+            3: {}
+            4:
+              value: 0
+          fields:
+            1:
+              presence: required
+            2:
+              description: Remaining external modem reservation time in minutes, returned with field 4.
+            3:
+              presence: required
+            4:
+              description: Present with value true when the modem is reserved for external use.
+      control-flight-mode:
+        title: Control flight mode
+        request:
+          description: Omit Start Search (field 5), which takes priority over flight-mode controls when present. GSM Active and Request Control (fields 3 and 4) are ignored by SET.
+          headers:
+            5:
+              presence: required
+              value: 1
+            7: {}
+          fields:
+            1:
+              description: Enable or disable flight mode. Omission disables it.
+            2:
+              description: When enabling flight mode, provide 1 to 259200 minutes. If omitted, use header Duration in milliseconds divided by 60000 and rounded down. Disabling flight mode ignores the duration.
+        response:
+          messageId: 5
+          headers:
+            3:
+              presence: required
+            4:
+              presence: required
+              value: 0
+          fields:
+            1:
+              presence: required
+              value: 31
+      start-search:
+        title: Start a network search
+        description: Leave flight mode and trigger the selected network search.
+        request:
+          description: Start Search takes priority even when its value is 0. Fields 1 to 4 and header Duration (7) are ignored when Start Search is present.
+          headers:
+            5:
+              presence: required
+              value: 1
+          fields:
+            5:
+              presence: required
+        response:
+          messageId: 5
+          headers:
+            3:
+              presence: required
+            4:
+              presence: required
+              value: 0
+          fields:
+            1:
+              presence: required
+              value: 31
   32:
     name: GSM Ownership
     id: gsmOwnership
@@ -1279,7 +1640,7 @@ messages:
   33:
     name: SIM settings
     id: simSettings
-    description: For devices that have dual-sim functionality, control which SIM is active and set APN parameters for SIM2
+    description: For devices that have dual-sim functionality, control which SIM is active and set APN parameters for SIM2.
     group: gsm
     header:
       - 5
@@ -1313,7 +1674,7 @@ messages:
       8:
         name: SIM2 ICCID
         id: sim2Iccid
-        description: SIM2 ICCID if known, read-only. This value may be cached from a previous read and stale.
+        description: SIM2 ICCID if known, read-only and ignored by SET. This value may be cached from a previous read and stale.
         type: ascii
     methods:
       GET: null
@@ -1333,11 +1694,86 @@ messages:
           generator: RH2 P1 v2296
       - name: GET request for SIM settings
         bytes: 3 20 0 33 0 2 0 1 5 4 23 0 0 0 1 2 0 0 123 128
+    interactions:
+      read-settings:
+        title: Read SIM settings
+        request:
+          headers:
+            5:
+              presence: required
+              value: 2
+        response:
+          description: Successful GET returns SIM settings directly. APN and credentials are returned only while SIM2 is active. A cached SIM2 ICCID may be returned with either active SIM.
+          headers:
+            3: {}
+            4:
+              value: 0
+          fields:
+            1:
+              description: Currently active SIM.
+              presence: required
+            2: {}
+            3: {}
+            4: {}
+            8: {}
+      select-sim1:
+        title: Select SIM1
+        request:
+          description: SIM2 APN and credentials are ignored when selecting SIM1.
+          headers:
+            5:
+              presence: required
+              value: 1
+          fields:
+            1:
+              presence: required
+              value: 0
+        response:
+          messageId: 5
+          headers:
+            3:
+              presence: required
+            4:
+              presence: required
+              value: 0
+          fields:
+            1:
+              presence: required
+              value: 33
+      select-sim2:
+        title: Select SIM2 and configure its network credentials
+        request:
+          headers:
+            5:
+              presence: required
+              value: 1
+          fields:
+            1:
+              presence: required
+              value: 1
+            2:
+              presence: required
+              minBytes: 1
+            3:
+              description: Omission clears the configured SIM2 username.
+            4:
+              description: Omission clears the configured SIM2 password.
+        response:
+          messageId: 5
+          headers:
+            3:
+              presence: required
+            4:
+              presence: required
+              value: 0
+          fields:
+            1:
+              presence: required
+              value: 33
   34:
     name: Device Status
     id: deviceStatus
-    description: |
-      General status of the device.
+    description: Read battery, network and firmware status, or subscribe to later status updates. The fields returned depend on the target device and available readings; a response may contain only firmware information. Do not treat an omitted field as a zero value.
     group: info
     header:
       - 5
@@ -1345,19 +1781,19 @@ messages:
       1:
         name: Battery
         id: bat
-        description: Battery level
+        description: Battery level as a percentage.
         type: uint8
         unit: '%'
       2:
         name: Signal Strength
         id: signalStrength
-        description: Signal strength
+        description: Signal strength as a percentage.
         type: uint8
         unit: '%'
       3:
         name: Mode
         id: mode
-        description: Device mode
+        description: Device mode.
         type: uint8
         values:
           0:
@@ -1369,6 +1805,7 @@ messages:
       4:
         name: Network type
         id: networkType
+        description: Current network.
         type: uint8
         values:
           0:
@@ -1389,7 +1826,7 @@ messages:
         description: |
           MNC of the currently connected network.
           Can be 0 if not connected.
-          See <a href="https://mcc-mnc.net/" target="_blank">mcc-mnc.net</a>
+          Network code reference: https://mcc-mnc.net/
         type: uint16
       6:
         name: Network MCC
@@ -1397,7 +1834,7 @@ messages:
         description: |
           MCC of the currently connected network.
           Can be 0 if not connected.
-          See <a href="https://mcc-mnc.net/" target="_blank">mcc-mnc.net</a>
+          Network code reference: https://mcc-mnc.net/
         type: uint16
       7:
         name: Firmware Version
@@ -1406,7 +1843,7 @@ messages:
           Firmware version
           Can be a literal integer, or an encoded version number.
           Lightbug devices use a single integer for firmware version, e.g. 2287.
-          ESP devices encode a semver version into an int, MAJOR*10000 + MINOR*100 + PATCH. `0.18.0 => 1800` and `1.1.1 => 10101`
+          ESP devices encode a semver version into an int, MAJOR*10000 + MINOR*100 + PATCH. 0.18.0 becomes 1800 and 1.1.1 becomes 10101.
         type: uint32
       10:
         name: Device Type
@@ -1415,23 +1852,147 @@ messages:
           Type of device, relates to the SN prefix.
           For devices released from 2025 onwards, this is documented on the device specification page.
         type: uint8
+      12:
+        name: Battery Resistance
+        id: batteryResistance
+        description: Estimated effective DC resistance of the whole battery pack, including protection circuitry and connections, in milliohms. This can be a configured starting estimate or a saved or newly learned value, not necessarily a fresh measurement. Available on supported devices and builds, including Viper6 firmware 2763. Omitted when unavailable.
+        type: uint16
+        unit: mOhm
+      13:
+        name: Battery Resistance Temperature
+        id: batteryResistanceTemperature
+        description: Temperature at the latest battery resistance measurement, in centi-degrees Celsius (divide by 100 for degrees Celsius, except for declared sentinels). On RH2 this is the fuel gauge's internal temperature; Viper6 with an INA236 does not provide this temperature. Included with field 12 when battery diagnostics are available; otherwise the field may be omitted.
+        type: int16
+        conversion: 100
+        unit: C
+        raw-unit: cC
+        sentinels:
+          -32768:
+            name: Unavailable
+            id: unavailable
+            description: No temperature was available at the resistance measurement.
+      14:
+        name: Lifetime Battery Charge Received
+        id: batteryChargeAh
+        description: Cumulative charge received since tracking began or was reset, in amp-hours, including partial charges. This is not the current remaining charge or rated battery capacity. Divide by rated capacity in Ah for equivalent full charges. Included with field 12 when battery diagnostics are available. Omitted when unavailable.
+        type: float32
+        unit: Ah
     methods:
       GET: null
       SUBSCRIBE: null
       UNSUBSCRIBE: null
-    examples:
-      - name: GET request for device status
-        bytes: 3 20 0 34 0 2 0 5 1 1 2 4 32 98 132 62 0 0 194 229
-        real:
-          description: This example is captured from an RH2 device as part of normal communications over I2C with the ESP32 co-processor, where Toit on the ESP32 make the request.
-          date: "2025-10-10"
-          generator: RH2 ESP32 Toit
-      - name: Device status response
-        bytes: 3 49 0 34 0 2 0 3 4 4 32 98 132 62 1 0 8 0 1 3 7 10 2 4 5 6 1 88 1 0 4 239 8 0 0 1 48 1 64 1 0 2 0 0 2 0 0 108 94
-        real:
-          description: This example is captured from an RH2 device as part of normal communications over I2C with the ESP32 co-processor, where P1 responses to a request from Toit on the ESP32.
-          date: "2025-10-10"
-          generator: RH2 P1 v2287
+    interactions:
+      read-device-status:
+        title: Read device status
+        description: Request the currently available status fields.
+        request:
+          description: No payload fields are required. Method must be included; this message does not default to GET.
+          headers:
+            5:
+              presence: required
+              value: 2
+        response:
+          title: Device status (MT34)
+          description: A successful GET returns Device Status directly, without a separate success ACK. Returned fields vary by target and available readings.
+          headers:
+            3: {}
+            4:
+              value: 0
+          fields:
+            1: {}
+            2: {}
+            3: {}
+            4: {}
+            5: {}
+            6: {}
+            7: {}
+            10: {}
+            12: {}
+            13: {}
+            14: {}
+        examples:
+          - title: GET exchange
+            provenance: captured
+            target: RH2 over I2C
+            description: Captured on 2025-10-10 during normal device communications. The request and response share Message ID / Response To 1048863264; the response reports firmware 2287. These are the original captured bytes.
+            frames:
+              - role: request
+                label: GET request for device status
+                bytes: 3 20 0 34 0 2 0 5 1 1 2 4 32 98 132 62 0 0 194 229
+              - role: response
+                label: Device status response
+                bytes: 3 49 0 34 0 2 0 3 4 4 32 98 132 62 1 0 8 0 1 3 7 10 2 4 5 6 1 88 1 0 4 239 8 0 0 1 48 1 64 1 0 2 0 0 2 0 0 108 94
+      subscribe-device-status:
+        title: Subscribe to status updates
+        description: Create or update the default Device Status subscription. Setup acknowledgment and later status publications are separate; subscribing does not itself request an immediate status snapshot. Use GET when you need the current status.
+        request:
+          description: No payload fields are required. Omit Subscription ID (header 17), or use 0, for the default subscription documented here. Updates are subject to the selected interval and message level.
+          headers:
+            5:
+              presence: required
+              value: 3
+            6:
+              description: Publication interval in milliseconds. Omitted or 0 allows updates as new status data becomes available.
+            7:
+              description: Subscription duration in milliseconds. Omitted or 0 keeps the subscription active until unsubscribed.
+            8:
+              description: Time in milliseconds to wait for the first matching status update. Omitted or 0 does not set a timeout.
+            15:
+              description: Storage/retry policy for publications. Defaults to None (0).
+            16:
+              description: Minimum publication level. The default Info-Auto (2) receives normal status updates; no explicit level is required.
+            17:
+              description: Default subscription. Omit this header or use 0 so UNSUBSCRIBE can cancel it.
+              value: 0
+        response:
+          description: A successful setup returns an MT5 acknowledgment with Status 0. This acknowledges the request, not delivery of a status update.
+          messageId: 5
+          headers:
+            3:
+              presence: required
+            4:
+              presence: required
+              value: 0
+        publication:
+          title: Status update (MT34)
+          description: Later status updates produce Device Status messages, filtered by the subscription interval and level. They are not replies to the original SUBSCRIBE request and do not carry its Response To. Available payload fields vary by target and readings.
+          headers:
+            3:
+              description: A later publication is not correlated to the subscription request.
+              presence: omitted
+            4:
+              description: Status updates carry status data, not a command-result envelope.
+              presence: omitted
+          fields:
+            1: {}
+            2: {}
+            3: {}
+            4: {}
+            5: {}
+            6: {}
+            7: {}
+            10: {}
+            12: {}
+            13: {}
+            14: {}
+      stop-device-status-subscription:
+        title: Stop the default status subscription
+        description: Stop the default Device Status subscription (ID 0). This operation does not select a named subscription; supplying another Subscription ID does not cancel that named subscription.
+        request:
+          description: No payload fields are required. Omit Subscription ID; this operation removes the default subscription only.
+          headers:
+            5:
+              presence: required
+              value: 5
+        response:
+          description: A successful cancellation returns an MT5 acknowledgment with Status 0.
+          messageId: 5
+          headers:
+            3:
+              presence: required
+            4:
+              presence: required
+              value: 0
   35:
     name: Device IDs
     id: deviceIds
@@ -1470,19 +2031,41 @@ messages:
         type: ascii
     methods:
       GET: null
-    examples:
-      - name: GET request for device ids
-        bytes: 3 20 0 35 0 2 0 5 1 1 2 4 31 187 53 226 0 0 191 169
-        real:
-          description: This example is captured from an RH2 device as part of normal communications over I2C with the ESP32 co-processor, where Toit on the ESP32 make the request.
-          date: "2025-10-10"
-          generator: RH2 ESP32 Toit
-      - name: Device IDs response
-        bytes: 3 65 0 35 0 2 0 3 4 4 31 187 53 226 1 0 3 0 1 2 3 4 3 109 161 0 15 56 54 52 57 53 48 48 54 48 50 49 50 53 56 55 20 56 57 52 53 55 51 48 48 48 48 48 48 50 50 50 49 52 56 48 54 6 251
-        real:
-          description: This example is captured from an RH2 device as part of normal communications over I2C with the ESP32 co-processor, where P1 responses to a request from Toit on the ESP32.
-          date: "2025-10-10"
-          generator: RH2 P1 v2287
+    interactions:
+      read-device-ids:
+        title: Read device IDs
+        description: Request the available device and SIM identifiers.
+        request:
+          description: No payload fields are required. Include Method GET to request the device identifiers.
+          headers:
+            5:
+              presence: required
+              value: 2
+        response:
+          title: Device IDs (MT35)
+          description: The GET response contains the available device identifiers. Not all fields are available on every device type. Cached SIM2 ICCID is a previously read value and may be stale.
+          headers:
+            3: {}
+            4:
+              value: 0
+          fields:
+            1: {}
+            2: {}
+            3: {}
+            4: {}
+            8: {}
+        examples:
+          - title: GET exchange
+            provenance: captured
+            target: RH2 over I2C
+            description: Captured on 2025-10-10 during normal communications over I2C with the ESP32 co-processor. Toit on the ESP32 sends the request; RH2 P1 v2287 responds. These are the original captured bytes.
+            frames:
+              - role: request
+                label: GET request for device ids
+                bytes: 3 20 0 35 0 2 0 5 1 1 2 4 31 187 53 226 0 0 191 169
+              - role: response
+                label: Device IDs response
+                bytes: 3 65 0 35 0 2 0 3 4 4 31 187 53 226 1 0 3 0 1 2 3 4 3 109 161 0 15 56 54 52 57 53 48 48 54 48 50 49 50 53 56 55 20 56 57 52 53 55 51 48 48 48 48 48 48 50 50 50 49 52 56 48 54 6 251
   36:
     name: Device Time
     id: deviceTime
@@ -1644,6 +2227,7 @@ messages:
     description: Press of a device button
     group: interface
     header:
+      - 1
       - 5
     data:
       1:
@@ -1713,10 +2297,7 @@ messages:
   39:
     name: GPS Control
     id: gpsControl
-    description: |
-      Currently only accessible from Viper devices.
-      Used to interact with the device GPS service.
-      In order to get GPS position data, you must used Position message (15).
+    description: Read the GPS service state, control correction data, or request a GPS start mode. Use Position (message 15) for location data.
     group: location
     header:
       - 5
@@ -1724,13 +2305,13 @@ messages:
       1:
         name: GPS is on
         id: gpsOn
-        description: Status of the GPS, is it on?
+        description: Whether the GPS service is on.
         type: bool
         readonly: true
       2:
         name: Corrections Enabled
         id: correctionsOn
-        description: Request and apply correction data to the GPS, such as RTK.
+        description: Whether GPS correction data is enabled.
         type: uint8
         values:
           0:
@@ -1759,19 +2340,77 @@ messages:
             id: hot
     methods:
       GET:
-        description: Return the current state of the GPS module
         request: null
         response:
           1: null
           2: null
       SET:
-        description: Enable correction data and/or restart the GPS into a given boot mode
         request:
           2:
             description: Automatically controls the GPS module.
           3:
             description: If the GPS is currently enabled, this will cause the GPS to be rebooted into the requested state. If the GPS is currently disabled, this will cause the GPS to be enabled and the requested state to be set.
         response: null
+    target: Viper devices only
+    interactions:
+      read-gps-state:
+        title: Read GPS state
+        description: Return the current GPS and correction-service state, not a position fix. No payload fields are needed.
+        request:
+          headers:
+            5:
+              presence: required
+              value: 2
+        response:
+          title: GPS state (MT39)
+          description: A successful GET returns GPS Control directly, with no separate success ACK. An unsuccessful request returns MT5 (ACK) with Status, not this payload.
+          headers:
+            3: {}
+            4:
+              value: 0
+          fields:
+            1:
+              presence: required
+            2:
+              presence: required
+            3:
+              description: Start mode is a SET input, not returned state.
+              presence: omitted
+        errors:
+          - code: 7
+      configure-gps:
+        title: Configure corrections and start mode
+        description: Enable correction data and/or restart the GPS in the requested boot mode.
+        request:
+          description: Sending the read-only GPS status (field 1) in SET is rejected with Invalid Parameter (4).
+          headers:
+            5:
+              presence: required
+              value: 1
+          fields:
+            2:
+              description: Request and apply correction data to the GPS, such as RTK; this automatically controls the GPS module. Omitting this field sets API-enabled corrections to disabled, so a start-mode-only SET does not preserve the previous correction setting. Include 1 to keep API-enabled corrections on.
+            3:
+              description: If GPS is enabled, reboot it in this mode. If it is disabled, enable it with the requested state.
+        response:
+          description: Successful SET returns an ACK, not GPS state. Use GET to read the current state afterward.
+          messageId: 5
+          headers:
+            3: {}
+            4:
+              presence: required
+              value: 0
+          fields:
+            1:
+              description: ACK Type identifies the original message type (39). No message-specific state is returned in this ACK.
+              presence: required
+              value: 39
+        errors:
+          - code: 4
+            description: A read-only GPS status field or an unsupported start mode was supplied.
+          - code: 5
+            description: The correction service cannot be enabled in the current device state.
+          - code: 7
   40:
     name: Haptics Control
     id: hapticsControl
@@ -2499,6 +3138,16 @@ messages:
           completed window (nominally 3 seconds). Encoded in one or two little-endian bytes.
         type: uint16
         unit: mA
+      11:
+        name: External Power Connected
+        id: externalPowerConnected
+        description: |
+          External power connection state reported by the device's charge sensor. This is separate
+          from Charging (field 5) and is not subject to the charging state change delay.
+          Detection depends on hardware and firmware; some builds use the charge-detect signal
+          as a proxy, which may not distinguish a full battery from disconnected power.
+          Older firmware may omit this field.
+        type: bool
     methods:
       GET: null
       SUBSCRIBE:
@@ -2559,8 +3208,8 @@ messages:
       Control a link to the internet to send and receive messages.
       Used to control a remote device link, such as connecting to a UDP server, and using the V3 messaging protocol to communicate with it.
       Once initiated, messages can be forwarded to the link directly using the forwarding headers.
-      Enable is a common keep-open override: it applies to Link2 when Link2 is configured and available, otherwise to Link1.
-      IP Address, Port, and FQDN configure Link2 only. They do not change Link1's protected endpoint and are unsupported when Link2 is compiled out.
+      Enable is a common keep-open override: it applies to L2 (Cloud link 2) when configured and available, otherwise to L1 (Cloud link 1).
+      IP Address, Port, and FQDN configure L2 only. They do not change L1's protected endpoint and are unsupported when L2 is compiled out.
     group: gsm
     header:
       - 5
@@ -2568,22 +3217,22 @@ messages:
       1:
         name: IP Address
         id: ip
-        description: IP address of Link2, if not using FQDN
+        description: IP address of L2 (Cloud link 2), if not using FQDN
         type: ascii
       2:
         name: Port
         id: port
-        description: UDP port for Link2
+        description: UDP port for L2 (Cloud link 2)
         type: uint16
       3:
         name: Enable
         id: enable
-        description: Enable or disable the keep-open override; Link2 when configured and available, otherwise Link1
+        description: Enable or disable the keep-open override; applies to L2 (Cloud link 2) when configured and available, otherwise L1 (Cloud link 1)
         type: bool
       4:
         name: FQDN
         id: fqdn
-        description: FQDN of Link2, if not using IP address
+        description: FQDN of L2 (Cloud link 2), if not using IP address
         type: ascii
     methods:
       GET: null
@@ -2705,13 +3354,13 @@ messages:
       - name: Set Strobe LED on P2 to green from a cloud link
         bytes: 3 17 0 52 0 1 0 14 1 1 1 0 3 1 255 194 216
         real:
-          description: This example was generated using the generate tool, and tested against an RH2 device, sent from a Chasm link.
+          description: This example was generated using the generate tool, and tested against an RH2 device, sent from L1 (Cloud link 1).
           date: "2025-11-18"
           generator: Generate tool
       - name: Set Strobe LED on P2 to be off from a cloud link
         bytes: 3 23 0 52 0 1 0 14 1 1 3 0 2 3 4 1 0 1 0 1 0 195 195
         real:
-          description: This example was generated using the generate tool, and tested against an RH2 device, sent from a Chasm link.
+          description: This example was generated using the generate tool, and tested against an RH2 device, sent from L1 (Cloud link 1).
           date: "2025-11-18"
           generator: Generate tool
   53:
@@ -2761,7 +3410,14 @@ messages:
   54:
     name: Charger Settings
     id: chargerSettings
-    description: For products with configurable charge settings (notably NOT Vehicle RTK), get and define charging parameters
+    description: |
+      Get and set charging parameters on supported products.
+      VehicleRTK does not currently support this message.
+      SET updates only the supplied fields. Firmware clamps out-of-range values
+      to the limits below. Choose settings suitable for the product's battery
+      and input supply. The firmware limits are not battery safety ratings.
+      GET returns the stored settings after clamping.
+      These values are settings, not measurements. Rebooting restores the product defaults.
     group: location
     header:
       - 5
@@ -2769,29 +3425,56 @@ messages:
       1:
         name: Input Current Limit
         id: inputCurrentLimit
-        description: Maximum power draw allowed from Vin. Typically higher than Charge Current Limit (additional current is used to power device operation whilst charging)
+        description: |
+          Maximum current drawn from Vin, including device operation while charging.
+          Firmware clamps the limit to 100-3350 mA, so 0 selects 100 mA.
+          Use at most 3250 mA on RH2 and Viper6. PR3 caps input current at 3150 mA.
         type: uint16
         unit: mA
       2:
         name: Charge Current Limit
         id: chargeCurrentLimit
-        description: Maximum charge rate for the battery. Recommended value is 0.5C (where C is the battery capacity)
+        description: |
+          Maximum battery charge current. Range 0-5056 mA; values above 5056 mA
+          are clamped. Setting 0 disables charging. SET requires both bytes (no auto-sizing),
+          even for zero. In GET responses, high zero bytes may be omitted.
+          PR3 caps charge current at 3150 mA.
+
+          Recommended maximum is 0.5C  (half the battery capacity in mAh)
         type: uint16
         unit: mA
       3:
         name: Charge Termination Voltage
         id: chargeTerminationVoltage
-        description: Target charge voltage for the battery. Typically 4.25V for lithium ion batteries.
+        description: |
+          Requested charge voltage, clamped to 3840-4608 mV.
+          PR3 applies a minimum of 3900 mV.
         type: uint16
         unit: mV
       4:
         name: Disable PFM
         id: disablePfm
-        description: Disable Pulse-Frequency Modulation mode on the charger IC. Reduces switching noise at light load. Only supported on Viper5 (BQ25622)
+        description: |
+          Disable pulse-frequency modulation to reduce switching noise at light load.
+          PR3 and legacy Viper5 support this setting.
         type: bool
+      5:
+        name: Charge Temperature Limit
+        id: chargeTempLimit
+        description: |
+          Firmware disables charging when the product's temperature sensor or
+          battery temperature reading exceeds this limit. Firmware clamps the
+          limit to 40-120 C.
+          The limit is also used for hardware thermal regulation where supported.
+        type: uint8
+        unit: C
     methods:
       GET: null
       SET: null
+    examples:
+      - name: Disable charging by setting the charge current limit to zero
+        description: The SET request includes both little-endian bytes of field 2 (00 00).
+        bytes: 3 21 0 54 0 2 0 1 5 1 42 1 1 1 0 2 2 0 0 78 71
   55:
     name: WiFi Scan
     id: wifiScan
@@ -2988,41 +3671,7 @@ messages:
   58:
     name: Message Box
     id: _msgBox
-    description: |
-      Read or subscribe to the device's cached down-synced message box on supported firmware.
-      Unsupported products return Not Supported (response code 7).
-
-      GET
-      • GET uses version 1 when Message Version resolves to 0 (omitted, explicitly zero, or malformed width) or is set to 1, regardless of subscription selection.
-      • Value 2 selects version 2; decoded values above 2 return Invalid Parameter (4).
-
-      SET
-      • SET requires Message Version 2 and field 129 (maximum 1024 bytes); an explicit zero-length field 129 clears the cache.
-      • A missing or malformed-width Message Version, or any value other than 2, returns Invalid Parameter (4).
-      • Missing field 129 returns Missing Parameter (2); payloads over 1024 bytes also return Invalid Parameter (4).
-      • Field 2 is optional and ignored in SET. Field 1, if present, is also ignored in SET.
-      • Every accepted SET updates the cache, is written to persistent storage when enabled, and is published to current subscribers, including for identical bytes.
-      • SET does not change the selected subscription format.
-
-      SUBSCRIBE / UNSUBSCRIBE
-      • The latest valid SUBSCRIBE selects the shared format for all MsgBox publications.
-      • A Message Version resolving to 0 (omitted, explicitly zero, or malformed width), or set to 1, selects version 1; value 2 selects version 2.
-      • Decoded values above 2 return Invalid Parameter (4) without changing the selection or subscription.
-      • UNSUBSCRIBE and expiry do not reset the selection.
-      • Version 1 updates use the legacy chunks; version 2 updates include Message Version 2, field 2, and field 129. Empty payload data is omitted.
-
-      RESPONSE FORMATS
-      • Version 1 is the legacy response layout: additive payload checksum (sum modulo 65536) in field 1 and payload chunks in fields 10..14 (up to 255 bytes each). Its wire layout is unchanged and the response omits Message Version.
-      • Version 2 is selected with the one-byte Message Version (22) header value 2; responses include that header, CRC-16/XMODEM in field 2, and the complete payload in extended field 129. Field 1 is absent from version 2 responses.
-
-      CHECKSUMS
-      • The device calculates and stores CRC-16/XMODEM of the payload (polynomial 0x1021, initial value 0x0000, no input or output reflection, final XOR 0x0000).
-      • The outer message-frame CRC protects the SET request itself.
-      • Changed content is applied even if its CRC matches the previous CRC. The 16-bit CRC can collide for different payloads.
-
-      TRACKING-SESSION MESSAGES
-      • Tracking-session messages always use Message Version 2. When Message Box support is enabled, they report the cached-message CRC in field 2, including zero for an empty cache.
-      • In that context, field 129 may contain independent Transmit Now upload data and does not form part of the cached-message CRC.
+    description: Message Box keeps up to 1024 bytes of server-managed data cached on the device for a connected application. GET reads the local cache, SUBSCRIBE delivers later cache updates, and SET replaces or clears the cached bytes.
     group: info
     header:
       - 5
@@ -3031,53 +3680,382 @@ messages:
       1:
         name: Legacy Checksum
         id: legacyChecksum
-        description: Legacy additive checksum (sum of payload bytes modulo 65536), used in version 1 responses with the legacy chunk fields. Absent from version 2 responses. Optional and ignored in SET.
+        description: Checksum of the cached payload.
         type: uint16
         readonly: true
+        versions:
+          - 1
       2:
         name: CRC
         id: crc
-        description: CRC-16/XMODEM of the cached payload (polynomial 0x1021, initial value 0x0000, no input or output reflection, final XOR 0x0000), separate from the outer message-frame CRC. Returned in version 2 responses and tracking-session messages, including an empty cache as zero (0x0000). Optional and ignored in SET; the device calculates it from field 129. One- or two-byte little-endian encoding may omit a high zero byte. Implemented only on Viper devices.
+        description: CRC-16/XMODEM of the cached payload (polynomial 0x1021, initial value 0x0000, no input or output reflection, final XOR 0x0000), separate from the outer message-frame CRC. An empty cache has CRC zero (0x0000). One- or two-byte little-endian encoding may omit a high zero byte.
         type: uint16
         readonly: true
+        versions:
+          - 2
       10:
         name: Legacy Payload Chunk 1
         id: legacyChunk1
-        description: Message Version 1 GET response payload chunk; contains up to 255 bytes.
         type: bytes
+        versions:
+          - 1
       11:
         name: Legacy Payload Chunk 2
         id: legacyChunk2
-        description: Message Version 1 GET response payload chunk; contains up to 255 bytes.
         type: bytes
+        versions:
+          - 1
       12:
         name: Legacy Payload Chunk 3
         id: legacyChunk3
-        description: Message Version 1 GET response payload chunk; contains up to 255 bytes.
         type: bytes
+        versions:
+          - 1
       13:
         name: Legacy Payload Chunk 4
         id: legacyChunk4
-        description: Message Version 1 GET response payload chunk; contains up to 255 bytes.
         type: bytes
+        versions:
+          - 1
       14:
         name: Legacy Payload Chunk 5
         id: legacyChunk5
-        description: Message Version 1 GET response payload chunk; contains up to 255 bytes.
         type: bytes
+        versions:
+          - 1
       129:
         name: Full Payload
         id: fullPayload
-        description: Complete message-box bytes in SET requests, GET responses, and subscription updates (up to 1024 bytes). SET must include this field; an explicit zero-length value clears the cache. Uses an extended-length field with a uint16 little-endian length prefix. Tracking-session uploads may use this field for independent Transmit Now data instead.
+        description: Payload bytes carried in an extended-length field with a uint16 little-endian length prefix.
         type: bytes
+        versions:
+          - 2
     methods:
       GET: null
       SET: null
       SUBSCRIBE: null
       UNSUBSCRIBE: null
-    examples:
-      - name: Synthetic GET request (not a hardware capture)
-        bytes: 3 17 0 58 0 2 0 1 5 1 1 1 2 0 0 218 13
+    target: Viper devices only
+    versions:
+      1:
+        label: 2025-10
+        description: Earlier chunked payload and additive-checksum format, retained for existing integrations. GET and SUBSCRIBE use this format when header 22 is omitted or set to 1. No legacy SET is supported. Concatenate present payload chunks (fields 10-14) in field-ID order; each holds up to 255 bytes. Empty payload data is omitted.
+        legacy: true
+        fields:
+          1:
+            description: Additive checksum of the cached payload, calculated as the sum of its bytes modulo 65536.
+      2:
+        label: 2026-10
+        description: Complete payload and CRC-16 format. GET and SUBSCRIBE explicitly select wire Message Version 2 with header 22; omitting it selects the legacy format. SET requires 2.
+        fields:
+          129:
+            description: Complete cached payload in an extended-length field with a uint16 little-endian length prefix. Empty payload data is omitted when returned or published.
+    interactions:
+      read-message-box:
+        title: Read the cached message
+        description: |-
+          GET chooses its own response format, regardless of the selected subscription format. A successful GET returns MT58 directly, rather than a separate success ACK.
+
+          Select the complete extended payload and its CRC-16/XMODEM.
+        messageVersion: 2
+        request:
+          headers:
+            5:
+              presence: required
+              value: 2
+            22:
+              presence: required
+              value: 2
+        response:
+          title: Cached payload
+          description: A successful GET returns this MT58 payload. An unsuccessful request returns MT5 (ACK) with Status instead.
+          headers:
+            3: {}
+            4:
+              value: 0
+            22:
+              presence: required
+              value: 2
+          fields:
+            1:
+              presence: omitted
+            2:
+              presence: required
+            129:
+              maxBytes: 1024
+        errors:
+          - code: 4
+            description: A decoded Message Version value above 2.
+          - code: 7
+      read-message-box-v1:
+        title: Read the cached message (legacy v1)
+        description: |-
+          GET chooses its own response format, regardless of the selected subscription format. A successful GET returns MT58 directly, rather than a separate success ACK.
+
+          Use the unchanged legacy wire layout and additive checksum.
+        messageVersion: 1
+        request:
+          headers:
+            5:
+              presence: required
+              value: 2
+            22:
+              description: Omitted, explicitly 0, or malformed-width values resolve to 0 and select version 1; an explicit 1 also selects version 1.
+              values:
+                0: Version 1 (also the omitted/malformed-width fallback)
+                1: Version 1
+        response:
+          title: Legacy cached payload
+          description: A successful GET returns this MT58 payload. An unsuccessful request returns MT5 (ACK) with Status instead.
+          headers:
+            3: {}
+            4:
+              value: 0
+            22:
+              description: Legacy version 1 responses retain their original wire layout and omit Message Version.
+              presence: omitted
+          fields:
+            1:
+              presence: required
+            2:
+              presence: omitted
+            10: {}
+            11: {}
+            12: {}
+            13: {}
+            14: {}
+            129:
+              presence: omitted
+        errors:
+          - code: 4
+            description: A decoded Message Version value above 2.
+          - code: 7
+      replace-message-box:
+        title: Replace or clear the cached message
+        description: Every accepted SET updates the cache, writes it to persistent storage when enabled, and publishes to current subscribers, even for identical bytes. SET does not change the selected subscription format.
+        messageVersion: 2
+        request:
+          description: Message Version 2 and field 129 are required. The device calculates the payload CRC; the outer message-frame CRC protects the SET request itself. Optional supplied checksum fields 1 and 2 are ignored.
+          headers:
+            5:
+              presence: required
+              value: 1
+            22:
+              presence: required
+              value: 2
+          fields:
+            129:
+              description: Complete new cache bytes. An explicit zero-length field clears the cache; omitting the field is an error. Extended-length encoding uses a uint16 little-endian length prefix.
+              presence: required
+              maxBytes: 1024
+        response:
+          description: Successful SET returns an ACK, not the cached bytes. Subscriber publications are separate asynchronous messages and are not this reply.
+          messageId: 5
+          headers:
+            3: {}
+            4:
+              presence: required
+              value: 0
+          fields:
+            1:
+              description: ACK Type identifies the original message type (58). No message-specific state is returned in this ACK.
+              presence: required
+              value: 58
+        errors:
+          - code: 2
+            description: Field 129 is absent.
+          - code: 4
+            description: Message Version is missing, malformed-width, or any value other than 2; or field 129 exceeds 1024 bytes.
+          - code: 7
+      subscribe-message-box:
+        title: Subscribe to cached-message updates
+        description: |-
+          The latest valid SUBSCRIBE selects one shared format for all Message Box publications, not a format per subscriber. A decoded version above 2 leaves both the existing format selection and subscription unchanged. Control acknowledgment and later publications are distinct messages.
+
+          Explicit version 2 selects the shared extended-payload and CRC publication format.
+        messageVersion: 2
+        request:
+          headers:
+            5:
+              presence: required
+              value: 3
+            6:
+              description: Optional publication interval in milliseconds. If omitted, updates are sent when new data is available.
+            7:
+              description: Subscription duration in milliseconds; 0 is indefinite until explicitly unsubscribed.
+            16:
+              description: Minimum publication level.
+            17:
+              description: Subscription ID; omit for the default subscription (0). Use the same ID when unsubscribing.
+            22:
+              presence: required
+              value: 2
+        response:
+          title: Response (MT5 - ACK)
+          description: Successful SUBSCRIBE returns a control ACK confirming the subscription request only. It does not contain the cache. Updates arrive as asynchronous MT58 publications, not as direct replies to SUBSCRIBE.
+          messageId: 5
+          headers:
+            "3":
+              presence: optional
+            "4":
+              presence: required
+              value: 0
+          fields:
+            1:
+              description: ACK Type identifies the original message type (58). No message-specific state is returned in this ACK.
+              presence: required
+              value: 58
+        publication:
+          title: Cached payload update
+          description: Version 2 updates include Message Version 2 and field 2. Field 129 carries the complete cached payload when nonempty; empty payload data is omitted.
+          headers:
+            3:
+              description: This is an asynchronous publication, not a direct reply to the SUBSCRIBE request.
+              presence: omitted
+            17:
+              description: Identifies nonzero subscription IDs for this publication.
+            22:
+              presence: required
+              value: 2
+          fields:
+            1:
+              presence: omitted
+            2:
+              presence: required
+            129:
+              maxBytes: 1024
+        errors:
+          - code: 4
+            description: A decoded Message Version value above 2; existing selection and subscription are unchanged.
+          - code: 7
+      subscribe-message-box-v1:
+        title: Subscribe to cached-message updates (legacy v1)
+        description: |-
+          The latest valid SUBSCRIBE selects one shared format for all Message Box publications, not a format per subscriber. A decoded version above 2 leaves both the existing format selection and subscription unchanged. Control acknowledgment and later publications are distinct messages.
+
+          Omitted, explicitly 0, malformed-width, or explicit version 1 selects the shared legacy publication format.
+        messageVersion: 1
+        request:
+          headers:
+            5:
+              presence: required
+              value: 3
+            6:
+              description: Optional publication interval in milliseconds. If omitted, updates are sent when new data is available.
+            7:
+              description: Subscription duration in milliseconds; 0 is indefinite until explicitly unsubscribed.
+            16:
+              description: Minimum publication level.
+            17:
+              description: Subscription ID; omit for the default subscription (0). Use the same ID when unsubscribing.
+            22:
+              description: Omitted, explicitly 0, or malformed-width values resolve to 0 and select version 1; an explicit 1 also selects version 1.
+              values:
+                0: Version 1 (also the omitted/malformed-width fallback)
+                1: Version 1
+        response:
+          title: Response (MT5 - ACK)
+          description: Successful SUBSCRIBE returns a control ACK confirming the subscription request only. It does not contain the cache. Updates arrive as asynchronous MT58 publications, not as direct replies to SUBSCRIBE.
+          messageId: 5
+          headers:
+            "3":
+              presence: optional
+            "4":
+              presence: required
+              value: 0
+          fields:
+            1:
+              description: ACK Type identifies the original message type (58). No message-specific state is returned in this ACK.
+              presence: required
+              value: 58
+        publication:
+          title: Legacy cached payload update
+          description: Version 1 updates use the additive checksum and legacy chunks. Empty payload data is omitted.
+          headers:
+            3:
+              description: This is an asynchronous publication, not a direct reply to the SUBSCRIBE request.
+              presence: omitted
+            17:
+              description: Identifies nonzero subscription IDs for this publication.
+            22:
+              description: Legacy version 1 responses retain their original wire layout and omit Message Version.
+              presence: omitted
+          fields:
+            1:
+              presence: required
+            2:
+              presence: omitted
+            10: {}
+            11: {}
+            12: {}
+            13: {}
+            14: {}
+            129:
+              presence: omitted
+        errors:
+          - code: 4
+            description: A decoded Message Version value above 2; existing selection and subscription are unchanged.
+          - code: 7
+      stop-message-box-subscription:
+        title: Stop a subscription
+        description: Remove the addressed subscription. Message Version (header 22) is ignored; UNSUBSCRIBE does not select or reset the publication format, and neither does subscription expiry.
+        request:
+          headers:
+            5:
+              presence: required
+              value: 5
+            17:
+              description: Use the Subscription ID to remove, or omit it for the default subscription (0).
+        response:
+          description: Successful UNSUBSCRIBE returns a control ACK confirming the unsubscribe request, not a final cached-message publication.
+          messageId: 5
+          headers:
+            3: {}
+            4:
+              presence: required
+              value: 0
+          fields:
+            1:
+              description: ACK Type identifies the original message type (58). No message-specific state is returned in this ACK.
+              presence: required
+              value: 58
+        errors:
+          - code: 7
+      tracking-message-box-upload:
+        title: Tracking-session uploads
+        description: A separate device-to-server context, not a GET response or subscription update. Tracking-session messages always use Message Version 2. Field 129 may carry independent Transmit Now upload data, not the cached down-synced payload. Cached-message CRC reporting is Viper-only. Independent Transmit Now uploads can use MT58 without cached Message Box support; those upload-only messages omit field 2.
+        target: Viper or Transmit Now upload-enabled firmware
+        messageVersion: 2
+        publication:
+          title: Device upload (MT58)
+          description: When Message Box support is enabled, field 2 reports the cached-message CRC, including 0 for an empty cache. Independent upload bytes in field 129 do not form part of that cached-message CRC.
+          headers:
+            22:
+              presence: required
+              value: 2
+          fields:
+            2:
+              description: 'Present when Message Box support is enabled: CRC-16/XMODEM of the cached down-synced message, not a checksum of the upload in field 129. Zero for an empty cache.'
+            129:
+              description: Independent Transmit Now upload data; do not compare its CRC with field 2 to validate the upload.
+    notes:
+      - id: support
+        title: Unsupported products
+        description: The cached feature requires supporting firmware. Unsupported products return Not Supported (Status header 4, code 7). Independent Transmit Now uploads are documented separately below and do not imply support for the cached feature.
+      - id: sync-lifecycle
+        title: How syncing works
+        description: |
+          The device reports its cached-message checksum during a tracking session. If a completed session contains a valid report and the server's configured data has a different checksum, the server can send a version 2 SET with the desired bytes. Unconfigured or invalid server data leaves the cache unchanged; an explicitly configured empty payload requests a clear.
+
+          When the device accepts the SET, it replaces the cache, saves it when persistent storage is enabled, and publishes to current subscribers. GET reads this local cache; subscribing does not itself fetch data from the server.
+
+          Later tracking-session reports let the server check the reported cache checksum and offer the update again if it still differs. Sending an update or receiving an ACK alone does not confirm that the cache is synchronized.
+      - id: message-versions
+        title: Format dates and wire selectors
+        description: The date labels identify when each documented format was introduced in source, not a firmware release date. The 2026-10 format uses Message Version 2; the earlier 2025-10 format uses Message Version 1. This header-22 selector is separate from protocol version 3. The numeric values remain visible in the request and response header documentation.
+      - id: checksum-scope
+        title: Payload CRC and frame CRC are different
+        description: Field 2 describes the cached payload; the outer message-frame CRC protects the complete frame. The 16-bit payload CRC can collide for different payloads; an accepted SET still applies changed bytes even when their CRC matches the previous CRC.
   61:
     name: GPS Diagnostics
     id: gpsDiagnostics
@@ -3141,8 +4119,17 @@ messages:
     description: |
       Runtime cellular-module, upload-buffer, and internet-link diagnostic state.
       GET returns NotSupported when cellular diagnostics are unavailable on the device.
-      Upload-buffer and primary-link values are zero when their runtime objects are absent.
-      Secondary-link fields 13-15 are omitted when that link is unavailable.
+      Upload-buffer values are zero when their runtime objects are absent. L1 (Cloud link 1) values are zero when its runtime object is absent.
+      L2 (Cloud link 2) fields 13-15 are omitted when its runtime object is unavailable.
+      RX/TX counts belong to L1 (Cloud link 1) and L2 (Cloud link 2), not the UART used to request diagnostics.
+      They count V3 messages, not bytes or cellular network packets.
+      RX increments after protocol, length and checksum validation in the receive path, before message handling.
+      It is not a count of unique messages or successfully executed commands; repeated frames count again.
+      TX increments for each message send request, before queuing or sending, including requests that are later dropped or fail.
+      Uploading or retrying buffered data does not itself increment TX again.
+      Control messages, including ACKs and heartbeats, count when they use these same paths.
+      Each counter starts at zero when its link object is created (normally at boot), survives link reconnects and diagnostic GETs,
+      and wraps from 4294967295 to zero. These are link-object lifetime counters, not per-session totals.
     group: gsm
     header:
       - 5
@@ -3150,6 +4137,7 @@ messages:
       1:
         name: Cellular Module State
         id: moduleState
+        description: Firmware with filesystem-only mode uses the values below. Earlier firmware uses 4 for Awaiting Network, 5 for Initializing Data, 6 for Ready and 7 for Sleeping.
         type: uint8
         readonly: true
         values:
@@ -3166,17 +4154,23 @@ messages:
             name: Initializing
             id: initializing
           4:
+            name: Filesystem Only
+            id: filesystemOnly
+          5:
             name: Awaiting Network
             id: awaitingNetwork
-          5:
+          6:
             name: Initializing Data
             id: initializingData
-          6:
+          7:
             name: Ready
             id: ready
-          7:
+          8:
             name: Sleeping
             id: sleeping
+          9:
+            name: Filesystem Only Sleeping
+            id: filesystemOnlySleeping
       2:
         name: Network Registration
         id: networkRegistration
@@ -3238,36 +4232,70 @@ messages:
       10:
         name: Primary Link Open
         id: primaryLinkOpen
+        description: L1 (Cloud link 1) open state. False when its link object is absent.
         type: bool
         readonly: true
       11:
         name: Primary Link RX Count
         id: primaryLinkRxCount
+        description: L1 (Cloud link 1) V3 receive-path count; see the RX/TX counting rules above. Zero when its link object is absent.
         type: uint32
         readonly: true
       12:
         name: Primary Link TX Count
         id: primaryLinkTxCount
+        description: L1 (Cloud link 1) V3 message send-request count; see the RX/TX counting rules above. Zero when its link object is absent.
         type: uint32
         readonly: true
       13:
         name: Secondary Link Open
         id: secondaryLinkOpen
-        description: Omitted when a secondary link is unavailable
+        description: L2 (Cloud link 2) open state. Omitted when its link object is absent.
         type: bool
         readonly: true
       14:
         name: Secondary Link RX Count
         id: secondaryLinkRxCount
-        description: Omitted when a secondary link is unavailable
+        description: L2 (Cloud link 2) V3 receive-path count; see the RX/TX counting rules above. Omitted when its link object is absent.
         type: uint32
         readonly: true
       15:
         name: Secondary Link TX Count
         id: secondaryLinkTxCount
-        description: Omitted when a secondary link is unavailable
+        description: L2 (Cloud link 2) V3 message send-request count; see the RX/TX counting rules above. Omitted when its link object is absent.
         type: uint32
         readonly: true
+      20:
+        name: Modem Block Extension Version
+        id: modemBlockExtensionVersion
+        description: GET request flag. Send exactly one byte with value 1 to request modem block diagnostics. A supporting device echoes 1 and includes fields 21-24. Clients must require the echoed version before interpreting them. Omitted on ordinary GET; other values or lengths return Invalid Parameter.
+        type: uint8
+      21:
+        name: Modem Block Flags
+        id: modemBlockFlags
+        description: Returned when request flag 20 is 1. Bit 0 means flight mode/cooldown is keeping the modem off; bit 1 means external ownership reserves the modem. Either or both conditions can block sending, and both flags may be set.
+        type: uint8
+        readonly: true
+      22:
+        name: Modem Cooldown Reason
+        id: modemCooldownReason
+        description: 'Returned when request flag 20 is 1. Explains why flight mode/cooldown is active: 0 none, 1 unspecified cooldown, 2 explicit request, 3 repeated modem deaths, 4 registration backoff, 5 failed transmission, 6 scheduled batch sleep, 7 transmit timeout, 8 jamming backoff. Repeated modem deaths do not establish brownout.'
+        type: uint8
+        readonly: true
+      23:
+        name: Modem Cooldown Remaining
+        id: modemCooldownRemainingMs
+        description: Returned when request flag 20 is 1. Milliseconds remaining in flight mode/cooldown, using the existing timer expiry semantics.
+        type: uint32
+        readonly: true
+        unit: ms
+      24:
+        name: Modem Ownership Remaining
+        id: modemOwnershipRemainingMs
+        description: Returned when request flag 20 is 1. Milliseconds remaining in the external modem ownership reservation, using the existing timer expiry semantics.
+        type: uint32
+        readonly: true
+        unit: ms
     methods:
       GET: null
   63:
@@ -3319,6 +4347,93 @@ messages:
         unit: hPa
     methods:
       GET: null
+  65:
+    name: Timed Updates
+    id: timedUpdates
+    description: |
+      Set a recurring UTC schedule of up to 14 rules. Day 0 means every day. Days 1 through 7 run from Sunday through Saturday.
+      Each field packs its records consecutively in day, hour, minute order without a count prefix.
+      If actions share a minute, sleep runs first, followed by wake and transmit.
+      The device retains the schedule across reboots. Transmit rules run only during their scheduled minute.
+      Schedule updates and clearing were verified on LifePass 4 firmware 2827.
+    group: general
+    header:
+      - 5
+    data:
+      1:
+        name: Sleep At
+        id: sleepAt
+        description: Disarm and block arming at the scheduled times.
+        type: record[]
+        items:
+          name: ScheduleTime
+          fields:
+            - id: day
+              type: uint8
+              min: 0
+              max: 7
+            - id: hour
+              type: uint8
+              min: 0
+              max: 23
+            - id: minute
+              type: uint8
+              min: 0
+              max: 59
+      2:
+        name: Wake At
+        id: wakeAt
+        description: Allow arming again at the scheduled times.
+        type: record[]
+        items:
+          name: ScheduleTime
+          fields:
+            - id: day
+              type: uint8
+              min: 0
+              max: 7
+            - id: hour
+              type: uint8
+              min: 0
+              max: 23
+            - id: minute
+              type: uint8
+              min: 0
+              max: 59
+      3:
+        name: Transmit At
+        id: transmitAt
+        description: Send a normal tracking update at the scheduled times.
+        type: record[]
+        items:
+          name: ScheduleTime
+          fields:
+            - id: day
+              type: uint8
+              min: 0
+              max: 7
+            - id: hour
+              type: uint8
+              min: 0
+              max: 23
+            - id: minute
+              type: uint8
+              min: 0
+              max: 59
+      4:
+        name: Clear
+        id: clear
+        description: Send true by itself to remove the schedule. Omit this field when sending rules.
+        type: bool
+    methods:
+      SET: null
+    examples:
+      - name: Block arming overnight in UTC
+        description: Generated SET example. Disarm and block arming at 22:00 UTC every day, then allow arming again at 06:00 UTC.
+        bytes: 3 30 0 65 0 2 0 5 1 1 1 4 1 0 0 0 2 0 1 2 3 0 22 0 3 0 6 0 245 156
+      - name: Clear all scheduled actions
+        description: Generated SET example. Send only clear=true to remove all scheduled actions and release any schedule-imposed arming lock.
+        bytes: 3 23 0 65 0 2 0 5 1 1 1 4 2 0 0 0 1 0 4 1 1 254 224
   1004:
     name: LoRa
     id: lora
@@ -3922,6 +5037,35 @@ messages:
           If no page id is provided, page id 11 will be assumed.
           You can provide the same page id as last time to update the menu, or a new page id to create a new menu.
         type: uint8
+      6:
+        name: Redraw Type
+        id: redrawType
+        type: uint8
+        values:
+          0:
+            name: Auto
+            id: auto
+            description: Fully refresh when opening a menu or changing page ID, and partially refresh updates to the current menu. Default when omitted.
+          1:
+            name: PartialRedraw
+            id: partialRedraw
+            description: Refresh changed pixels using the partial waveform. Opening a menu or changing page ID clears the previous page. Firmware may periodically perform a full refresh.
+          2:
+            name: FullRedraw
+            id: fullRedraw
+            description: Clear the screen buffer, paint the menu, and fully refresh the display.
+          3:
+            name: BufferOnly
+            id: bufferOnly
+            description: Update the buffer without refreshing the display. Opening a menu or changing page ID starts with a clear buffer.
+          4:
+            name: FullRedrawWithoutClear
+            id: fullRedrawWithoutClear
+            description: Paint the menu over the existing buffer and fully refresh the display.
+          5:
+            name: ClearDontDraw
+            id: clearDontDraw
+            description: Clear the buffer and paint the menu without refreshing the display.
       30:
         name: Item count
         id: itemCount
@@ -4255,3 +5399,19 @@ messages:
           description: Generated using a Toit example on an RH2 ESP32
           date: "2025-10-17"
           generator: RH2 ESP32 Toit
+  10016:
+    name: Backlight Control
+    id: backlightControl
+    description: |
+      Turn on e-ink backlight temporarily on devices with a backlight.
+      SET requires the Duration header (7). Use 1 to 300000 ms to keep the backlight on or 0 to release it.
+      Critical battery protection takes precedence.
+    group: interface
+    header:
+      - 5
+      - 7
+    methods:
+      SET: null
+    examples:
+      - name: Keep the backlight on for 20 seconds
+        bytes: 3 26 0 32 39 3 0 1 5 7 4 123 0 0 0 1 1 4 32 78 0 0 0 0 113 4
