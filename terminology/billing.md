@@ -59,9 +59,9 @@ Upgrades and downgrades can be done at any time. You can also cancel your tracki
 - Pre Pay:
    - If you upgrade a plan, you will be credited for the remaining days of the month of your previous plan in the next invoice, and a plan will be consumed from the pool for the new plan, or purchased.
    - If you downgrade a plan, a plan will be consumed from the pool for the new plan, or purchased.
-   - If you cancel, the unused portion of the current month is returned to your account as pro-rata credits. This also applies to a prepaid month paid for by card. We do not refund those credits in cash or to your card unless required by law or a separate agreement.
+   - If you cancel a standard prepaid plan, we do not automatically credit the unused days of the current month or issue a cash or card refund. A separate agreement or applicable law may provide otherwise.
 - Post Pay:
-   - If you upgrade, downgrade or cancel a plan, we bill at the end of the month for the days used. Any separately agreed minimum charge still applies.
+   - If you upgrade, downgrade or cancel a day-rated post-pay plan, we bill at the end of the month for the days used. Any separately agreed minimum charge still applies.
 
 ## Calculations
 
