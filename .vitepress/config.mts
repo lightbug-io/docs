@@ -324,7 +324,7 @@ export default withMermaid(defineConfig({
     ],
     [
       'link',
-      { rel: 'apple-touch-icon', sizes: '180x18', href: `${base}apple-touch-icon.png` }
+      { rel: 'apple-touch-icon', sizes: '180x180', href: `${base}apple-touch-icon.png` }
     ],
     [
       'link',
