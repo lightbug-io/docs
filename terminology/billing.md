@@ -1,6 +1,6 @@
 # Billing
 
-All devices are individually billed on a monthly basis at the start of each month.
+Billing is monthly, with usage calculated per device. Prepaid plans are paid for in advance. Post-pay usage is billed at the end of the month.
 
 ## Payment methods
 
@@ -42,7 +42,7 @@ Plans purchased this way will be added to the pool of the user that purchased th
 When a device is activated, it will consume a plan credit from the pool, or you will be prompted to purchase a plan credit.
 
 - Pre Pay: If the activation happens during the billing cycle, a full month's plan will be consumed, and you'll be credited for the remaining days of the month in your next invoice.
-- Post Pay: A full plan will be allocated, and partially billed in the next invoice, based on the number of days used in the month (with a minimum spend also applied).
+- Post Pay: Usage is billed at the end of the month based on the number of days used. Any separately agreed minimum charge still applies.
 
 ## Billing cycle
 
@@ -54,14 +54,14 @@ The billing cycle is fixed to the start of each month.
 
 ## Plan changes
 
-Upgrades and downgrades of plans can be done at any time.
+Upgrades and downgrades can be done at any time. You can also cancel your tracking plan at any time unless a separate agreement sets a minimum term or other cancellation conditions.
 
 - Pre Pay:
    - If you upgrade a plan, you will be credited for the remaining days of the month of your previous plan in the next invoice, and a plan will be consumed from the pool for the new plan, or purchased.
    - If you downgrade a plan, a plan will be consumed from the pool for the new plan, or purchased.
-   - If you cancel a plan, you will not be credited for the remaining days of the month.
+   - If you cancel, the unused portion of the current month is returned to your account as pro-rata credits. This also applies to a prepaid month paid for by card. We do not refund those credits in cash or to your card unless required by law or a separate agreement.
 - Post Pay:
-   - If you upgrade, downgrade, or cancel a plan, you will be billed for the partial days used (with a minimum spend also applied) in the next invoice.
+   - If you upgrade, downgrade or cancel a plan, we bill at the end of the month for the days used. Any separately agreed minimum charge still applies.
 
 ## Calculations
 
@@ -141,7 +141,7 @@ A device is activated for 5 days, then deactivated for 10 days, then reactivated
 
 - Activation 1: On Day 1 of the month, a month plan is consumed by the device.
 - Deactivation: On Day 5 of the month, the device is deactivated, the same month plan is marked as removed.
-- Activation 2: On Day 15 of the month, a month plan is consumed by the device again (This is a new plan, and allocation, separate from the first activation).
+- Activation 2: On Day 16 of the month, a month plan is consumed by the device again (This is a new plan, and allocation, separate from the first activation).
 - Deactivation: On Day 25 of the month, the device is deactivated again, and the second month plan is marked as removed.
 
 This results in 15 days of usage, which contributes 0.5 to the invoice quantity for that SKU.
