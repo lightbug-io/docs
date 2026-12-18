@@ -377,6 +377,7 @@ export default withMermaid(defineConfig({
         items: [
           { text: 'About', link: 'https://lightbug.io/about/' },
           { text: 'Contact', link: 'https://lightbug.io/contact/' },
+          { text: 'Terms of use', link: 'https://lightbug.io/terms-of-use/' },
         ]
       }
     ],
